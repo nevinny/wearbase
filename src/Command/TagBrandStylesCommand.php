@@ -56,7 +56,7 @@ class TagBrandStylesCommand extends Command
             'alphaendless', 'azimuth', 'batzzilla', 'chukchabrand', 'coolzone', 'decade-clothes', 'euphoria',
             'forcelab', 'high-experience', 'qluck', 'stayer', 'suborbia', 'termit',
             // ещё не опубликованы, появятся в хабе после публикации и прогона команды:
-            'snow-headquarter', 'xvoya',
+            'snow-headquarter', 'snow-uniform', 'xvoya',
         ],
     ];
 
