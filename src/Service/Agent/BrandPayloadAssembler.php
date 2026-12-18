@@ -4,6 +4,7 @@ namespace App\Service\Agent;
 
 use App\Entity\Brand;
 use App\Entity\BrandFaq;
+use App\Entity\BrandImage;
 use App\Entity\BrandKeyword;
 use App\Entity\BrandStore;
 use Doctrine\ORM\EntityManagerInterface;
@@ -105,6 +106,24 @@ class BrandPayloadAssembler
                     'content_base64' => base64_encode((string) file_get_contents($path)),
                 ];
             }
+        }
+
+        // Фото из досье: прод не видит диск Mac, поэтому байтами, как логотип. Прочие brand_image
+        // не шлём — на проде они уже есть. Потолок 4 МБ: post_max_size прода 8M, base64 добавляет треть.
+        $budget = 4 * 1024 * 1024;
+        foreach ($brand->getImages() as $image) {
+            $path = $this->projectDir . '/public_html/images/brands/' . $image->getImage();
+            if (!str_starts_with((string) $image->getSlug(), BrandImage::DOSSIER_SLUG_PREFIX)
+                || !is_file($path) || filesize($path) > $budget) {
+                continue;
+            }
+            $budget -= filesize($path);
+            $payload['images'][] = [
+                'content_base64' => base64_encode((string) file_get_contents($path)),
+                'title'          => $image->getTitle(),
+                'sort_order'     => $image->getSortOrder(),
+                'frame_kind'     => $image->getFrameKind(),
+            ];
         }
 
         return $payload;

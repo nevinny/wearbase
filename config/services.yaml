@@ -249,6 +249,10 @@ services:
         arguments:
             $projectDir: '%kernel.project_dir%'
 
+    App\Command\ImportBrandDossierCommand:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
     App\Service\DatapointVoteService:
         arguments:
             $appSecret: '%kernel.secret%'
