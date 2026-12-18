@@ -42,6 +42,7 @@ use Symfony\Component\Routing\Attribute\Route;
  *   "stores": [{"address": "ул. Тверская, 1", "city": "Москва", "phone": "+7...", "workHours": "пн–пт 10–20"}],
  *   "related": [{"slug": "12storeez", "position": 1, "source": "embedding"}],  // жёсткий граф перелинковки; неизвестные slug'и скипаются
  *   "logo": {"filename": "logo.png", "content_base64": "..."},
+ *   "images": [{"content_base64": "...", "title": "Бренд — фото 1", "sort_order": 0, "frame_kind": "product_person"}],  // фото из досье, только добавляются
  *   "external_id": 6203,        // dev brand.id — только аудит/лог
  *   "agent_sync_version": 3        // ≤ текущей версии на проде → skipped
  * }
