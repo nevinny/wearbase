@@ -1,20 +1,24 @@
 {% extends 'tailwind/base.html.twig' %}
 
 {% set page_locale = app.request.locale|default('ru') %}
+{# «Одежда в стиле Горные лыжи и сноуборд» — не по-русски и мимо спроса («бренды горнолыжной
+   одежды», «российские горнолыжные бренды»), поэтому у сезонного хаба своя формулировка. #}
+{% set is_ski = slug == 'ski-snowboard' %}
+{% set hub_h1 = is_ski ? 'Российские бренды горнолыжной и сноубордической одежды' : 'Бренды одежды в стиле ' ~ style.title %}
 
-{% block title %}Российские бренды одежды в стиле {{ style.title }} — {{ brands|length }} марок | WEARBASE{% endblock %}
+{% block title %}{{ is_ski ? hub_h1 : 'Российские бренды одежды в стиле ' ~ style.title }} — {{ brands|length }} марок | WEARBASE{% endblock %}
 
-{% block meta_description %}Российские бренды одежды в стиле «{{ style.title }}»: {{ brands|length }} марок с сайтами, соцсетями и контактами. Покупайте напрямую у производителей, без наценки маркетплейсов.{% endblock %}
+{% block meta_description %}{% if is_ski %}Российские горнолыжные бренды: {{ brands|length }} марок, которые делают костюмы, куртки, брюки и комбинезоны для лыж и сноуборда. Сайты, соцсети и контакты.{% else %}Российские бренды одежды в стиле «{{ style.title }}»: {{ brands|length }} марок с сайтами, соцсетями и контактами. Покупайте напрямую у производителей, без наценки маркетплейсов.{% endif %}{% endblock %}
 
-{% block meta_keywords %}{{ style.title|lower }} бренды, {{ style.title|lower }} одежда россия, российские бренды {{ style.title|lower }}, бренды одежды в стиле {{ style.title|lower }}{% endblock %}
+{% block meta_keywords %}{% if is_ski %}российские горнолыжные бренды, бренды горнолыжной одежды, бренды сноубордической одежды, горнолыжный костюм российский бренд{% else %}{{ style.title|lower }} бренды, {{ style.title|lower }} одежда россия, российские бренды {{ style.title|lower }}, бренды одежды в стиле {{ style.title|lower }}{% endif %}{% endblock %}
 
 {# Гейт индексации тонких стиль-хабов (docs/seo_sitewide_backlog.md HIGH-1): < MIN_INDEXABLE_BRANDS
    → noindex,follow, чтобы не плодить шаблонные «[бренды]+[стиль]» страницы. #}
 {% block meta_robots %}{% if not indexable %}<meta name="robots" content="noindex, follow">{% endif %}{% endblock %}
 
-{% block og_title %}Бренды одежды в стиле {{ style.title }} | WEARBASE{% endblock %}
+{% block og_title %}{{ hub_h1 }} | WEARBASE{% endblock %}
 
-{% block og_description %}{{ brands|length }} российских брендов одежды в стиле «{{ style.title }}» — с сайтами и контактами.{% endblock %}
+{% block og_description %}{{ brands|length }} российских брендов {{ is_ski ? 'одежды для горных лыж и сноуборда' : 'одежды в стиле «' ~ style.title ~ '»' }} — с сайтами и контактами.{% endblock %}
 
 {% block og_image %}{{ absolute_url('/og-image.svg') }}{% endblock %}
 
@@ -27,7 +31,7 @@
                 "@type": "CollectionPage",
                 "@id": "{{ url('brand_style', {_locale: page_locale, slug: slug}) }}#webpage",
                 "url": "{{ url('brand_style', {_locale: page_locale, slug: slug}) }}",
-                "name": "Бренды одежды в стиле {{ style.title }} | WEARBASE",
+                "name": {{ (hub_h1 ~ ' | WEARBASE')|json_encode|raw }},
                 "breadcrumb": {"@id": "{{ url('brand_style', {_locale: page_locale, slug: slug}) }}#breadcrumb"}
             },
             {
@@ -60,7 +64,7 @@
             <span class="text-gray-900 font-medium">{{ style.title }}</span>
         </nav>
 
-        <h1 class="text-3xl md:text-4xl font-bold mb-3">Бренды одежды в стиле {{ style.title }}</h1>
+        <h1 class="text-3xl md:text-4xl font-bold mb-3">{{ hub_h1 }}</h1>
         {% if style.description %}
             {# Генератор (app:seo:style-hub) отдаёт 2–3 абзаца, разделённых пустой строкой.
                Без разбивки они схлопывались в один блок: поле выводится как обычный текст,
@@ -70,7 +74,7 @@
                     {% if para|trim %}<p>{{ para|trim }}</p>{% endif %}
                 {% endfor %}
             </div>
-        {% else %}
+        {% elseif not is_ski %}
             <p class="text-gray-600 max-w-2xl mb-10">{{ brands|length }} {{ brands|length == 1 ? 'российский бренд' : 'российских брендов' }} одежды в стиле «{{ style.title }}» в каталоге WEARBASE — с сайтами, соцсетями и контактами. Покупайте у производителей напрямую: без комиссии маркетплейсов цена честнее.</p>
         {% endif %}
 
@@ -79,10 +83,17 @@
            индексируемых хабов — на noindex-страницах это лишний шаблонный текст. #}
         {% if indexable %}
             <section class="max-w-2xl mb-10">
+                {% if is_ski %}
+                <h2 class="text-lg font-semibold mb-2">Какие российские бренды делают одежду для горных лыж и сноуборда?</h2>
+                <p class="text-gray-700 text-sm leading-relaxed">
+                    В каталоге WEARBASE {{ brands|length }} {{ brands|length == 1 ? 'такой бренд' : 'таких брендов' }}: {% for b in brands|slice(0, 12) %}{{ b.title }}{{ loop.last ? '' : ', ' }}{% endfor %}{{ brands|length > 12 ? ' и другие' : '' }}. Марка попадает сюда, только если у неё есть одежда именно для катания, а не просто тёплые куртки.
+                </p>
+                {% else %}
                 <h2 class="text-lg font-semibold mb-2">Какие российские бренды шьют одежду в стиле {{ style.title }}?</h2>
                 <p class="text-gray-700 text-sm leading-relaxed">
                     В каталоге WEARBASE представлено {{ brands|length }} {{ brands|length == 1 ? 'российский бренд' : 'российских брендов' }} одежды в стиле «{{ style.title }}»{% if topCities|length %}, чаще всего они базируются в городах {% for c in topCities %}{{ c.city }} ({{ c.cnt }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}. Все бренды продают напрямую, без комиссии маркетплейсов и с более честной ценой, чем в масс-маркете.
                 </p>
+                {% endif %}
             </section>
         {% endif %}
 
@@ -92,7 +103,7 @@
                     <a href="{{ path('brand_show', {_locale: page_locale, slug: brand.slug}) }}" class="flex flex-col items-center p-4 text-center">
                         <div class="w-24 h-24 flex items-center justify-center mb-3">
                             {% if brand.logo %}
-                                <img src="{{ asset('images/logos/' ~ brand.logo) }}" alt="{{ brand.title }} — бренд одежды в стиле {{ style.title }}" loading="lazy" width="96" height="96"
+                                <img src="{{ asset('images/logos/' ~ brand.logo) }}" alt="{{ brand.title }} — {{ is_ski ? 'бренд горнолыжной и сноубордической одежды' : 'бренд одежды в стиле ' ~ style.title }}" loading="lazy" width="96" height="96"
                                      class="object-contain w-full h-full transition-transform group-hover:scale-105 duration-300">
                             {% else %}
                                 <div class="w-full h-full flex items-center justify-center bg-gray-100 text-gray-400 text-sm">
@@ -115,7 +126,7 @@
         {% if articles|length > 0 %}
             {% set blog_locale = page_locale == 'en' ? 'en' : 'ru' %}
             <section class="mt-12">
-                <h2 class="text-xl font-semibold mb-4">Статьи о брендах в стиле «{{ style.title }}»</h2>
+                <h2 class="text-xl font-semibold mb-4">{{ is_ski ? 'Статьи о горнолыжных брендах' : 'Статьи о брендах в стиле «' ~ style.title ~ '»' }}</h2>
                 <ul class="grid gap-4 sm:grid-cols-2">
                     {% for article in articles %}
                         <li class="rounded-2xl bg-white shadow-sm p-5">
@@ -131,7 +142,7 @@
         {% endif %}
 
         <div class="mt-12 p-6 bg-gray-50 rounded-xl text-center">
-            <p class="font-semibold mb-2">Знаете бренд в стиле «{{ style.title }}», которого здесь нет?</p>
+            <p class="font-semibold mb-2">{{ is_ski ? 'Знаете российский горнолыжный бренд, которого здесь нет?' : 'Знаете бренд в стиле «' ~ style.title ~ '», которого здесь нет?' }}</p>
             <p class="text-sm text-gray-600 mb-4">Размещение в каталоге — без комиссии с продаж, деньги за заказы идут напрямую бренду.</p>
             <a href="{{ path('landing_for_brands', {_locale: page_locale}) }}"
                class="inline-block px-5 py-2.5 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700 transition">
