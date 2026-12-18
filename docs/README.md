@@ -14,6 +14,7 @@
 | [marketing_seo.md](marketing_seo.md) | SEO/GEO канал: enemy-кластер «уйти с маркетплейса», on-page рефрейм, GEO/FAQ. Ограничение индексации ~5.3% |
 | [marketing_email.md](marketing_email.md) | Email/воронка: двухстадийный ФЗ-38-гейт cold/warm, активационная серия free→paid, newsletter→движение |
 | [legal_email_outreach.md](legal_email_outreach.md) | **Комплаенс email-аутрича (РФ, 2026)**: актуальные штрафы с источниками — ФЗ-38 ст.18, КоАП 14.3 ч.4.1 (ФАС, юрлицу 300тыс–1млн₽), 13.11 после реформы 05.2025 (РКН, 300–700тыс, повтор 1,5млн), оборотные за утечки; правило «цена/офер только в warm». От 2026-07-21 |
+| [ski_season_2026-12.md](ski_season_2026-12.md) | **Горнолыжный сезон**: спрос, хаб `/ru/style/ski-snowboard` (состав и основания), план по видео брендов из Instagram — только с согласия бренда. От 2026-12-18 |
 | [marketing_instagram.md](marketing_instagram.md) | Instagram-контент-план в авто-режиме (drip): рубрики, недельная сетка, конвейер автопубликации, ⚠️ Meta/РФ-рамка |
 | [wardrobe_reels.md](wardrobe_reels.md) | **Рилсы цифрового гардероба — основной док + runbook**: шаблонный конвейер (каталог → рендер → daily 10:30 → слот 21:00), гейт ревью `manifest.review.json`, грабли автодорендера, сбои медиа-хоста и перепостановка, текущее расписание. От 2026-10-05, runbook 2026-10-16 |
 | [wardrobe_reels_templates.md](wardrobe_reels_templates.md) | Каталог шаблонов рилсов (33, сегменты С1–С6): хук, биты, CTA, кадры, статус ✅/🟡/🔨 — источник `config/social/wardrobe_reels_templates.json` |

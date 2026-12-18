@@ -2,6 +2,7 @@
 
 namespace App\Command;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -42,6 +43,21 @@ class TagBrandStylesCommand extends Command
         // отдельными хабами: реальный, различимый спрос в brand_attribute(style), не покрытый
         // общими категориями («тихая роскошь» ≠ «классика», «воркwear» ≠ «горпкор»).
         'quiet-luxury' => 'Тихая роскошь', 'workwear' => 'Воркwear',
+    ];
+
+    /**
+     * Кураторские хабы: состав проверен вручную, из свободного текста не выводится —
+     * «горнолыжная одежда» в атрибутах есть и у магазинов чужих марок. Сам стиль заводит
+     * миграция; здесь связи доезжают до брендов, опубликованных после неё, и их не
+     * стирает --force. Основания по каждой марке — docs/ski_season_2026-12.md.
+     */
+    private const CURATED = [
+        'ski-snowboard' => [
+            'alphaendless', 'azimuth', 'batzzilla', 'chukchabrand', 'coolzone', 'decade-clothes', 'euphoria',
+            'forcelab', 'high-experience', 'qluck', 'stayer', 'suborbia', 'termit',
+            // ещё не опубликованы, появятся в хабе после публикации и прогона команды:
+            'snow-headquarter', 'xvoya',
+        ],
     ];
 
     /** Свободный текст (lowercased) => canonical slug. */
@@ -147,6 +163,17 @@ class TagBrandStylesCommand extends Command
             $brandsHit[$bid] = true;
         }
 
+        foreach (self::CURATED as $slug => $brandSlugs) {
+            if (!isset($styleId[$slug])) {
+                continue; // миграция со стилем ещё не применена
+            }
+            $ids = $this->db->fetchFirstColumn('SELECT id FROM brand WHERE slug IN (?)', [$brandSlugs], [ArrayParameterType::STRING]);
+            foreach ($ids as $bid) {
+                $pairs[$bid . ':' . $styleId[$slug]] = [(int) $bid, $styleId[$slug]];
+                $brandsHit[(int) $bid] = true;
+            }
+        }
+
         // 4. раскладка по стилям (брендов на стиль).
         $perStyle = [];
         foreach ($pairs as [$bid, $sid]) {
@@ -156,7 +183,7 @@ class TagBrandStylesCommand extends Command
         arsort($perStyle);
         $table = [];
         foreach ($perStyle as $sid => $cnt) {
-            $table[] = [$slugById[$sid], self::CANON[$slugById[$sid]] ?? '?', $cnt];
+            $table[] = [$slugById[$sid], self::CANON[$slugById[$sid]] ?? 'кураторский', $cnt];
         }
         $io->section('Брендов на стиль (после маппинга)');
         $io->table(['slug', 'title', 'брендов'], $table);
