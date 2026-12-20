@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>$name · Статистика карточки WEARBASE · $period</title>
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;color:#132e2c;background:#e4ece9;font:15px/1.36 Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{background:white;width:210mm;height:296.7mm;padding:42px 48px 32px;margin:auto;display:flex;flex-direction:column}
+header,footer,.compare,.row,.bar>div:first-child,.title{display:flex;justify-content:space-between;align-items:center}
+header{padding-bottom:17px;border-bottom:1px solid #163632;font-size:14px}
+strong{font-size:21px;letter-spacing:-1.1px;font-weight:900}strong i{display:inline-block;width:13px;height:13px;background:#fa653e;transform:skew(-18deg);margin-right:8px}
+small,.label{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;font-weight:bold}
+.label{margin:25px 0 4px;color:#34675e}h1{font-size:${size}px;margin:0 0 16px;line-height:1.15;letter-spacing:-.035em;overflow-wrap:anywhere}
+h2{font-size:19px;letter-spacing:-.4px;line-height:1.25;margin:0 0 12px}p{margin:0}
+.numbers{display:grid;grid-template-columns:30% 34% 36%;background:#163b36;color:white;padding:20px 0}
+.numbers div{padding:0 22px;font-size:14px}.numbers div+div{border-left:1px solid #51716a}
+.numbers b{font-size:40px;line-height:1.1;letter-spacing:-1.3px;display:block;margin-bottom:5px}
+.numbers em{font-size:15px;font-style:normal;color:#c2e7cc;letter-spacing:0}
+.compare{padding:12px 0;border-bottom:1px solid #c8d3ce;font-size:14px}.compare b{font-size:17px}
+.split{display:grid;grid-template-columns:37% 1fr;gap:36px;margin:27px 0 20px}
+.bar{font-size:14px;margin:16px 0}.bar:last-child{margin-bottom:0}
+.track{margin-top:6px;background:#edf2ef;height:8px}.track div{height:100%;background:#287564}
+.row{font-size:14px;gap:10px;min-height:32px;border-bottom:1px solid #dae3df}.row span{overflow-wrap:anywhere}
+.note{font-size:12.5px;color:#47635e;line-height:1.4;margin-top:10px}.empty{margin-top:23px}
+.clicks{display:grid;grid-template-columns:132px 1fr;border-top:1px solid #a5bcb4;padding:19px 0;align-items:center}
+.clicks b{font-size:36px;letter-spacing:-1px}.clicks em{font-size:16px;font-style:normal;color:#496862}.clicks h2{margin-bottom:4px}
+.clicks p{font-size:13.5px}.tip{background:#f6f1e7;border-left:4px solid #e86035;padding:16px 20px}
+.tip h2{font-size:17px;margin-bottom:6px}.tip p{font-size:15px;line-height:1.43}
+.details{margin-top:auto;padding-top:15px}.details p{font-size:12.3px;line-height:1.43;color:#44635e}
+footer{border-top:1px solid #bdcec9;padding-top:13px;margin-top:15px;font-size:12px}
+a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+@media print{body{background:white;-webkit-print-color-adjust:exact}}
+</style>
+<main>
+<header><strong><i></i>WEARBASE</strong><span>$period　 /　28 дней</span></header>
+<div class="label">Как находят карточку бренда</div>
+<h1>$name</h1>
+<section class="numbers">
+<div><b>$users</b>Посетители</div>
+<div><b>$visits</b>Входы на карточку¹</div>
+<div><b>$organic <em>$share %</em></b>Входы из поиска</div>
+</section>
+<div class="compare"><span>Входы за $comparison　 <b>$previous</b></span><span>Изменение　<b>$delta</b></span></div>
+<section class="split">
+<div>$chart</div>
+<div><h2>Поисковые фразы и визиты</h2>$phrases</div>
+</section>
+<section class="clicks"><div><b>$filtered</b> <em>из $raw</em></div><div>
+<h2>Переходы на сайт бренда²</h2>
+<p>Показано, сколько событий прошло фильтр. Повторные нажатия и автоматические запросы возможны. Данных о покупках у нас нет.</p></div></section>
+<section class="tip"><h2>Что проверить в карточке</h2><p>$tip</p></section>
+<section class="details">
+<p>¹ Яндекс Метрика · Визиты, которые начались на русской странице бренда. Исключены роботы, распознанные Метрикой. Один посетитель может начать несколько визитов.</p>
+<p>² Журнал WEARBASE · Из всех событий по ссылкам на сайт оставлены переходы с точным адресом карточки в источнике и известным User-Agent, который встречался менее чем у 500 брендов за период. Счётчики независимы.</p>
+</section>
+<footer><a href="https://wearbase.ru/ru/brands/$slug">Открыть карточку бренда</a><span>Для представителя бренда　 /　 01</span></footer>
+</main>
+</html>

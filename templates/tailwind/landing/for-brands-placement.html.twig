@@ -12,6 +12,9 @@
 {% block og_description %}5 000₽ разово — публикация, ответы на вопросы о бренде, подборки, статья-рейтинг, быстрая индексация в Яндексе и Bing. Без комиссии с продаж.{% endblock %}
 
 {% block body %}
+{% set invoiceAnswer = 'Оставьте заявку. Согласуем детали размещения и пришлём счёт на электронную почту.' %}
+{% set paymentAnswer = onlinePayment ? 'Картой или через СБП прямо на этой странице — кнопка ниже, чек придёт на почту. Нужен счёт для ИП или ООО — укажите это в заявке, пришлём по запросу.' : invoiceAnswer %}
+{% set marketAnswer = onlinePayment ? 'Нет. 0% с продаж. Либо ведём трафик прямо на ваш сайт (и считаем переходы), либо деньги идут напрямую вам на реквизиты через YooKassa. Мы не встаём между вами и покупателем.' : 'Нет. Мы направляем посетителей на ваш сайт и не берём комиссию с продаж.' %}
 <div class="bg-white">
 
     {# hero #}
@@ -153,7 +156,7 @@
         <div class="container mx-auto px-4 py-16 max-w-4xl">
             <h2 class="text-3xl font-black text-center mb-10 text-gray-900">Как это работает</h2>
             <div class="grid grid-cols-2 md:grid-cols-6 gap-4">
-                {% for step in ['Заявка', 'Вычитываете карточку', 'Оплата онлайн или по счёту', 'Публикуем и распространяем', 'Забираете личный кабинет', 'Отчёт через 30 дней'] %}
+                {% for step in ['Заявка', 'Вычитываете карточку', (onlinePayment ? 'Оплата онлайн или по счёту' : 'Оплата по счёту'), 'Публикуем и распространяем', 'Забираете личный кабинет', 'Отчёт через 30 дней'] %}
                     <div class="rounded-2xl bg-white shadow-sm p-4 text-center">
                         <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2">Шаг {{ loop.index }}</div>
                         <div class="text-sm font-semibold text-gray-900">{{ step }}</div>
@@ -168,8 +171,12 @@
         <div class="container mx-auto px-4 py-14 max-w-2xl text-center">
             <h2 class="text-2xl font-black mb-4 text-gray-900">Оплата</h2>
             <p class="text-gray-600">
-                Картой или через СБП прямо на этой странице (кнопка внизу) — вы получите чек на почту.
-                Нужен счёт для ИП или ООО — оставьте заявку, пришлём его по запросу.
+                {% if onlinePayment %}
+                    Картой или через СБП прямо на этой странице (кнопка внизу) — вы получите чек на почту.
+                    Нужен счёт для ИП или ООО — оставьте заявку, пришлём его по запросу.
+                {% else %}
+                    {{ invoiceAnswer }}
+                {% endif %}
             </p>
         </div>
     </section>
@@ -198,24 +205,30 @@
                 <div class="form-error mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 text-left">{{ message }}</div>
             {% endfor %}
 
-            <form method="post" action="{{ path('landing_placement_pay', {_locale: app.request.locale|default('ru')}) }}" class="rounded-2xl bg-white shadow-sm p-6 space-y-4 mb-4">
-                <div class="text-left">
-                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1" for="placement-pay-email">Email для чека</label>
-                    <input type="email" id="placement-pay-email" name="email" required placeholder="you@brand.ru" class="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
-                </div>
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token('placement_pay') }}">
-                <button type="submit" class="w-full rounded-xl bg-gray-900 py-3.5 text-base font-semibold text-white hover:bg-black transition">
-                    Оплатить 5 000 ₽ онлайн
-                </button>
-                <p class="text-xs text-gray-400">
-                    Нажимая «Оплатить», вы принимаете условия
-                    <a href="{{ path('placement_offer', {_locale: 'ru'}) }}" target="_blank" class="underline hover:text-gray-900">публичной оферты</a>.
-                </p>
-            </form>
+            {% if onlinePayment %}
+                <form method="post" action="{{ path('landing_placement_pay', {_locale: app.request.locale|default('ru')}) }}" class="rounded-2xl bg-white shadow-sm p-6 space-y-4 mb-4">
+                    <div class="text-left">
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1" for="placement-pay-email">Email для чека</label>
+                        <input type="email" id="placement-pay-email" name="email" required placeholder="you@brand.ru" class="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                    </div>
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token('placement_pay') }}">
+                    <button type="submit" class="w-full rounded-xl bg-gray-900 py-3.5 text-base font-semibold text-white hover:bg-black transition">
+                        Оплатить 5 000 ₽ онлайн
+                    </button>
+                    <p class="text-xs text-gray-400">
+                        Нажимая «Оплатить», вы принимаете условия
+                        <a href="{{ path('placement_offer', {_locale: 'ru'}) }}" target="_blank" class="underline hover:text-gray-900">публичной оферты</a>.
+                    </p>
+                </form>
 
-            <a href="#lead-form" class="inline-block text-sm text-gray-500 hover:text-gray-900 underline underline-offset-2">
-                Сначала задать вопрос
-            </a>
+                <a href="#lead-form" class="inline-block text-sm text-gray-500 hover:text-gray-900 underline underline-offset-2">
+                    Сначала задать вопрос
+                </a>
+            {% else %}
+                <a href="#lead-form" class="block rounded-xl bg-gray-900 px-6 py-3.5 font-semibold text-white hover:bg-black transition">
+                    Оставить заявку на оплату по счёту
+                </a>
+            {% endif %}
         </div>
     </section>
 
@@ -242,11 +255,11 @@
                 </details>
                 <details class="rounded-2xl bg-white shadow-sm p-6 group">
                     <summary class="font-bold cursor-pointer list-none flex justify-between items-center gap-4">Вы маркетплейс? Заберёте моего клиента или комиссию?<span class="text-gray-400 group-open:rotate-45 transition shrink-0">＋</span></summary>
-                    <p class="text-gray-600 mt-3">Нет. 0% с продаж. Либо ведём трафик прямо на ваш сайт (и считаем переходы), либо деньги идут напрямую вам на реквизиты через YooKassa. Мы не встаём между вами и покупателем.</p>
+                    <p class="text-gray-600 mt-3">{{ marketAnswer }}</p>
                 </details>
                 <details class="rounded-2xl bg-white shadow-sm p-6 group">
                     <summary class="font-bold cursor-pointer list-none flex justify-between items-center gap-4">Как оплатить?<span class="text-gray-400 group-open:rotate-45 transition shrink-0">＋</span></summary>
-                    <p class="text-gray-600 mt-3">Картой или через СБП прямо на этой странице — кнопка ниже, чек придёт на почту. Нужен счёт для ИП или ООО — укажите это в заявке, пришлём по запросу.</p>
+                    <p class="text-gray-600 mt-3">{{ paymentAnswer }}</p>
                 </details>
                 <details class="rounded-2xl bg-white shadow-sm p-6 group">
                     <summary class="font-bold cursor-pointer list-none flex justify-between items-center gap-4">Не хочу спам.<span class="text-gray-400 group-open:rotate-45 transition shrink-0">＋</span></summary>
@@ -338,12 +351,12 @@
     {
       "@type": "Question",
       "name": "Вы маркетплейс? Заберёте моего клиента или комиссию?",
-      "acceptedAnswer": {"@type": "Answer", "text": "Нет. 0% с продаж. Либо ведём трафик прямо на ваш сайт (и считаем переходы), либо деньги идут напрямую вам на реквизиты через YooKassa. Мы не встаём между вами и покупателем."}
+      "acceptedAnswer": {"@type": "Answer", "text": {{ marketAnswer|json_encode(constant('JSON_UNESCAPED_UNICODE'))|raw }}}
     },
     {
       "@type": "Question",
       "name": "Как оплатить?",
-      "acceptedAnswer": {"@type": "Answer", "text": "Картой или через СБП прямо на этой странице — кнопка ниже, чек придёт на почту. Нужен счёт для ИП или ООО — укажите это в заявке, пришлём по запросу."}
+      "acceptedAnswer": {"@type": "Answer", "text": {{ paymentAnswer|json_encode(constant('JSON_UNESCAPED_UNICODE'))|raw }}}
     },
     {
       "@type": "Question",

@@ -83,6 +83,28 @@ final class BrandShowProductsTest extends DatabaseDependentWebTestCase
         $this->assertStringNotContainsString('Товары бренда', $html);
     }
 
+    public function testReportRequestIsForRussianPagesOfDomesticBrandsOnly(): void
+    {
+        $this->makeBrand('report-domestic');
+        $this->makeBrand('report-foreign')->markOrigin('foreign', null, null);
+        $this->em()->flush();
+        static::ensureKernelShutdown();
+
+        $client = static::createClient();
+        $selector = 'details a[href^="mailto:hello@mail.wearbase.ru?subject="]';
+        $page = $client->request('GET', '/ru/brands/report-domestic');
+        $this->assertResponseIsSuccessful();
+        $href = rawurldecode($page->filter($selector)->attr('href'));
+        $this->assertStringContainsString('https://wearbase.ru/ru/brands/report-domestic', $href);
+        $this->assertSelectorExists('details a[href="/ru/for-brands#brand-report"]');
+
+        foreach (['/ru/brands/report-foreign', '/en/brands/report-domestic'] as $url) {
+            $client->request('GET', $url);
+            $this->assertResponseIsSuccessful();
+            $this->assertSelectorNotExists($selector);
+        }
+    }
+
     private function makeBrand(string $slug): Brand
     {
         $em = $this->em();

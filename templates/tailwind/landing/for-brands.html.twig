@@ -54,6 +54,27 @@
         </div>
     </section>
 
+    {% if app.request.locale == 'ru' %}
+        <section id="brand-report" class="border-t border-gray-100 py-12">
+            <div class="container mx-auto px-4 max-w-2xl">
+                <h2 class="text-2xl font-bold mb-4">Как находят вашу карточку на WEARBASE</h2>
+                <p class="text-gray-700">
+                    В бесплатном отчёте за 28 полных дней покажем, сколько визитов началось с карточки,
+                    сколько из них пришло из поиска и какие популярные запросы доступны в Яндекс Метрике.
+                </p>
+                <p class="mt-4 text-gray-700">
+                    Пришлите ссылку на карточку с рабочей почты на
+                    <a class="underline" href="mailto:hello@mail.wearbase.ru?subject={{ 'Отчёт WEARBASE'|url_encode }}">hello@mail.wearbase.ru</a>.
+                    Мы проверим, что вы представляете бренд, и отправим отчёт ответным письмом.
+                </p>
+                <p class="mt-4 text-sm text-gray-600">
+                    Хотите поручить оформление карточки нам?
+                    <a class="underline" href="{{ path('landing_for_brands_placement', {_locale: 'ru'}) }}">Условия платного размещения</a>
+                </p>
+            </div>
+        </section>
+    {% endif %}
+
     <section class="border-t border-gray-100 py-20">
         <div class="container mx-auto px-4 max-w-4xl text-center">
             <span class="inline-block bg-green-100 text-green-800 text-xs font-semibold px-3 py-1 rounded-full mb-6">Приём платежей</span>
