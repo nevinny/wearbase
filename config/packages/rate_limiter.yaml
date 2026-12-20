@@ -24,6 +24,11 @@ framework:
             limit: 120
             interval: '1 minute'
 
+        brand_report:
+            policy: sliding_window
+            limit: 10
+            interval: '1 hour'
+
         # Разовая оплата услуг (напр. «Размещение под ключ» 5000₽): защита от мусорных
         # платежей/долбёжки эндпоинта создания платежа YooKassa.
         service_pay:

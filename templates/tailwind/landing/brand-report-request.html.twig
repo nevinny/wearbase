@@ -1,0 +1,43 @@
+{% extends 'tailwind/app.html.twig' %}
+{% block title %}Отчёт для {{ brand.title }} · WEARBASE{% endblock %}
+{# Не подключаем вебвизор и стороннюю аналитику на форме с рабочей почтой. #}
+{% block metrika %}{% endblock %}
+{% block body %}
+    <div class="w-full max-w-xl mx-auto px-4 py-6 md:py-12">
+        <a class="text-sm text-gray-600 underline underline-offset-4 break-words" href="{{ path('brand_show', {_locale: 'ru', slug: brand.slug}) }}">← К карточке {{ brand.title }}</a>
+        <section class="mt-5 rounded-2xl bg-white border border-gray-200 p-5 md:p-8">
+            {% if submitted %}
+                <h1 class="text-2xl font-bold">Запрос принят</h1>
+                <p class="mt-3 text-gray-700 break-words">Проверим, что вы представляете {{ brand.title }}, и ответим на указанную почту. Если данных для отчёта мало, сообщим об этом.</p>
+                <p class="mt-4 text-sm text-gray-600">Отчёт бесплатный. Рассылки и платные услуги не подключаются.</p>
+            {% else %}
+                <p class="text-sm font-semibold text-indigo-700 break-words">Бренд «{{ brand.title }}»</p>
+                <h1 class="mt-2 text-2xl md:text-3xl font-bold tracking-tight">Как находят ваш бренд</h1>
+                <p class="mt-3 text-gray-700">Бесплатный отчёт за 28 дней покажет, сколько визитов началось с карточки, сколько из них пришло из поиска и как часто с неё переходили на ваш сайт.</p>
+                <form method="post" action="{{ path('brand_report_request', {slug: brand.slug}) }}" class="mt-6 space-y-5">
+                    {% if error %}
+                        <p role="alert" class="bg-red-50 text-red-800 p-3 rounded-lg text-sm">{{ error }}</p>
+                    {% endif %}
+                    <input type="hidden" name="_token" value="{{ csrf_token('brand_report_' ~ brand.id) }}">
+                    <input type="text" name="company_site" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
+                    <div>
+                        <label for="report-email" class="font-semibold text-sm">Рабочая почта</label>
+                        <input id="report-email" name="email" type="email" required maxlength="254" autocomplete="email"
+                               aria-describedby="email-note" placeholder="name@brand.ru" class="block w-full mt-2 px-4 py-3 rounded-xl border border-gray-300 focus:ring-2 focus:ring-indigo-600">
+                        <p id="email-note" class="mt-2 text-sm text-gray-600">Проверим, что вы представляете бренд, и ответим на эту почту. Регистрация не нужна.</p>
+                    </div>
+                    <label class="flex items-start gap-3 text-sm text-gray-700">
+                        <input type="checkbox" name="consent" value="1" required class="mt-0.5 h-4 w-4 shrink-0">
+                        <span>Даю <a href="{{ path('personal_data_consent', {_locale: 'ru'}) }}" target="_blank" rel="noopener" class="underline">согласие на обработку персональных данных</a> для ответа на запрос. <a href="{{ path('privacy_policy', {_locale: 'ru'}) }}" target="_blank" rel="noopener" class="underline">Политика конфиденциальности</a></span>
+                    </label>
+                    <label class="flex items-start gap-3 text-sm">
+                        <input type="checkbox" name="placement" value="1" class="mt-0.5 h-4 w-4 shrink-0">
+                        <span>Хочу также узнать об оформлении карточки под ключ за 5&nbsp;000&nbsp;₽.<span class="block text-gray-600 mt-1">Необязательно. Это не заказ услуги.</span></span>
+                    </label>
+                    <button type="submit" class="w-full rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Запросить бесплатный отчёт</button>
+                </form>
+                <p class="mt-5 text-sm text-center text-gray-600">Можно написать на <a href="mailto:hello@mail.wearbase.ru?subject={{ ('Отчёт WEARBASE / ' ~ brand.slug)|url_encode }}&amp;body={{ ('Прошу прислать отчёт по карточке https://wearbase.ru/ru/brands/' ~ brand.slug)|url_encode }}" class="underline">hello@mail.wearbase.ru</a></p>
+            {% endif %}
+        </section>
+    </div>
+{% endblock %}
