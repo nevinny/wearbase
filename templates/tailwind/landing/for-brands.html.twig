@@ -2,27 +2,41 @@
 
 {% block title %}WEARBASE — разместить бренд одежды в каталоге{% endblock %}
 
-{% block meta_description %}Разместите свой бренд одежды в каталоге WEARBASE. Фиксированная подписка без комиссии. {{ totalBrands }}+ брендов уже в каталоге. Регистрация за 5 минут.{% endblock %}
+{% block meta_description %}Создайте кабинет бесплатно и добавьте бренд в каталог WEARBASE. Можно поручить нам оформление за 5 000 ₽ разово.{% endblock %}
 
 {% block meta_keywords %}разместить бренд, каталог брендов одежды, зарегистрировать бренд, продвижение бренда одежды{% endblock %}
 
 {% block meta_robots %}<meta name="robots" content="index, follow">{% endblock %}
 
 {% block og_title %}Разместите бренд в каталоге WEARBASE{% endblock %}
-{% block og_description %}Фиксированная подписка от 1 500 ₽/мес. Без комиссии. {{ totalBrands }}+ покупателей ежемесячно.{% endblock %}
+{% block og_description %}В каталоге {{ totalBrands }} брендов. Зарегистрируйтесь бесплатно или закажите оформление карточки под ключ.{% endblock %}
 
 {% block body %}
 <div class="bg-white">
-    <section class="container mx-auto px-4 pt-16 pb-20 text-center max-w-4xl">
+    <section class="container mx-auto px-4 pt-10 md:pt-16 pb-16 text-center max-w-4xl">
         <span class="inline-block bg-blue-100 text-blue-800 text-xs font-semibold px-3 py-1 rounded-full mb-6">Для брендов одежды</span>
-        <h1 class="text-5xl md:text-6xl font-black leading-tight mb-6">
-            Ваш бренд —<br>
-            <span class="text-gray-500">ваши правила</span>
+        <h1 class="text-3xl md:text-6xl font-black leading-tight mb-6">
+            Добавьте бренд<br>
+            <span class="text-gray-500">в каталог WEARBASE</span>
         </h1>
         <p class="text-xl text-gray-600 max-w-2xl mx-auto mb-10">
-            Разместите карточку бренда, загрузите товары и получайте заказы напрямую — без посредников и скрытых комиссий.
+            Покажите коллекцию и укажите, где её купить. Покупатели смогут перейти из карточки прямо в ваш магазин.
         </p>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-6 text-left mb-12">
+        <div class="flex flex-col items-center gap-3">
+            <a href="{{ path('app_register', {brand: 1}) }}" class="inline-block bg-black text-white px-6 py-3 rounded-full font-bold hover:bg-gray-800 transition shadow-lg">
+                Зарегистрировать бренд бесплатно
+            </a>
+            {% if app.request.locale == 'ru' %}
+                <a href="{{ path('landing_for_brands_placement', {_locale: 'ru', via: 'for-brands'}) }}"
+                   class="inline-block rounded-full border border-gray-300 px-4 py-3 text-sm font-semibold text-gray-900 hover:bg-gray-50">
+                    Оформление под ключ за 5 000 ₽ разово
+                </a>
+            {% endif %}
+            <a href="{{ path('landing_for_brands', {_locale: app.request.locale|default('ru')}) }}#register" class="text-sm text-gray-500 hover:text-gray-900 underline">
+                Проверить, есть ли мой бренд в каталоге
+            </a>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-6 text-left mt-12">
             <div class="p-4">
                 <div class="text-3xl mb-2">📸</div>
                 <h3 class="font-bold text-sm mb-1">Фотосет</h3>
@@ -43,14 +57,6 @@
                 <h3 class="font-bold text-sm mb-1">Ваш сайт</h3>
                 <p class="text-xs text-gray-500">Трафик идёт к вам, не к нам</p>
             </div>
-        </div>
-        <div class="flex flex-col items-center gap-3">
-            <a href="{{ path('app_register', {brand: 1}) }}" class="inline-block bg-black text-white px-10 py-4 rounded-full font-bold text-lg hover:bg-gray-800 transition shadow-lg">
-                Зарегистрировать бренд
-            </a>
-            <a href="{{ path('landing_for_brands', {_locale: app.request.locale|default('ru')}) }}#register" class="text-sm text-gray-500 hover:text-gray-900 underline">
-                Или оставьте заявку — заведём карточку за вас
-            </a>
         </div>
     </section>
 
@@ -122,7 +128,7 @@
             <a href="{{ path('app_register', {brand: 1}) }}" class="inline-block rounded-xl bg-gray-900 text-white font-semibold px-8 py-3.5 hover:bg-black transition mb-10">
                 Создать кабинет бренда
             </a>
-            <p class="text-gray-500 mb-6 max-w-md mx-auto">Или оставьте заявку — проверим, есть ли у нас ваша карточка, и ответим в тот же рабочий день.</p>
+            <p class="text-gray-500 mb-6 max-w-md mx-auto">Или оставьте заявку — проверим, есть ли у нас ваша карточка, и ответим по электронной почте.</p>
             <form method="post" action="{{ path('landing_lead') }}" class="rounded-2xl bg-white shadow-sm p-6 space-y-4 max-w-md mx-auto text-left">
                 <div>
                     <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1" for="lead-brand-name">Название бренда</label>

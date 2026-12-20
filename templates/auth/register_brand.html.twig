@@ -11,7 +11,7 @@
     {% block heading %}Разместите<br>свой бренд<br>на платформе{% endblock %}
     {% block panel_extra %}
         <ul class="space-y-2">
-            <li>✓ Каталог для тысяч покупателей</li>
+            <li>✓ Страница бренда в каталоге</li>
             <li>✓ Управление товарами и заказами</li>
             <li>✓ Команда и аналитика</li>
             <li>✓ Telegram-уведомления о заказах</li>
@@ -25,6 +25,17 @@
             Уже есть аккаунт?
             <a href="{{ path('app_login') }}" class="font-semibold text-gray-900 hover:underline">Войти</a>
         </p>
+
+        {% if app.request.isMethod('GET') %}
+            <p class="mb-5 rounded-xl bg-gray-50 p-4 text-sm text-gray-700">
+                Зарегистрируйтесь бесплатно и заполните карточку сами.
+                Или поручите оформление команде WEARBASE.
+                <a href="{{ path('landing_for_brands_placement', {_locale: 'ru', via: 'brand-registration'}) }}"
+                   class="block mt-2 font-semibold text-gray-900 underline">
+                    Оформление под ключ за 5 000 ₽ разово
+                </a>
+            </p>
+        {% endif %}
 
         {% for message in app.flashes('error') %}
             <div class="form-error mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{{ message }}</div>
