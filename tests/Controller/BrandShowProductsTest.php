@@ -86,19 +86,24 @@ final class BrandShowProductsTest extends DatabaseDependentWebTestCase
     public function testReportRequestIsForRussianPagesOfDomesticBrandsOnly(): void
     {
         $this->makeBrand('report-domestic');
+        $this->makeBrand('report-unknown')->markOrigin('unknown', null, null);
         $this->makeBrand('report-foreign')->markOrigin('foreign', null, null);
         $this->em()->flush();
         static::ensureKernelShutdown();
 
         $client = static::createClient();
-        $selector = 'details a[href^="mailto:hello@mail.wearbase.ru?subject="]';
+        $selector = 'a[href^="/ru/for-brands/report/"]';
         $page = $client->request('GET', '/ru/brands/report-domestic');
         $this->assertResponseIsSuccessful();
-        $href = rawurldecode($page->filter($selector)->attr('href'));
-        $this->assertStringContainsString('https://wearbase.ru/ru/brands/report-domestic', $href);
-        $this->assertSelectorExists('details a[href="/ru/for-brands#brand-report"]');
+        $this->assertSelectorTextContains($selector, 'Бесплатный отчёт');
+        $this->assertSame('/ru/for-brands/report/report-domestic', $page->filter($selector)->attr('href'));
+        $client->click($page->filter($selector)->link());
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorExists('form input[name="email"][required]');
+        $this->assertSelectorNotExists('script[src*="mc.yandex"]');
+        $this->assertStringNotContainsString('mc.yandex.ru', (string) $client->getResponse()->getContent());
 
-        foreach (['/ru/brands/report-foreign', '/en/brands/report-domestic'] as $url) {
+        foreach (['/ru/brands/report-foreign', '/ru/brands/report-unknown', '/en/brands/report-domestic'] as $url) {
             $client->request('GET', $url);
             $this->assertResponseIsSuccessful();
             $this->assertSelectorNotExists($selector);

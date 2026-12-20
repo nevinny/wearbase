@@ -18,7 +18,7 @@
     <title>{% block title %}WEARBASE{% endblock %}</title>
     <script src="/js/tailwind-3.4.17.js"></script>
     {% block stylesheets %}{% endblock %}
-    {% include 'tailwind/_yandex_metrika.html.twig' %}
+    {% block metrika %}{% include 'tailwind/_yandex_metrika.html.twig' %}{% endblock %}
 </head>
 
 <body class="min-h-screen flex flex-col bg-gray-50 text-gray-900 antialiased">
