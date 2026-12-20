@@ -142,6 +142,8 @@ class LandingLeadControllerTest extends DatabaseDependentWebTestCase
 
         $this->assertResponseIsSuccessful();
         $this->assertSelectorExists('a[href*="/register?brand=1"]');
+        $this->assertSelectorTextContains('a[href="/ru/for-brands/placement?via=for-brands"]', '5 000 ₽ разово');
+        $this->assertStringNotContainsString('покупателей ежемесячно', (string) $client->getResponse()->getContent());
     }
 
     public function testLeadGetsWelcomeEmailWithRegistrationLink(): void

@@ -8,7 +8,7 @@
 
 {% block meta_robots %}<meta name="robots" content="index, follow">{% endblock %}
 
-{% block og_title %}Ваша карточка уже собрана. Осталось активировать{% endblock %}
+{% block og_title %}Оформление карточки бренда под ключ за 5 000 ₽{% endblock %}
 {% block og_description %}5 000₽ разово — публикация, ответы на вопросы о бренде, подборки, статья-рейтинг, быстрая индексация в Яндексе и Bing. Без комиссии с продаж.{% endblock %}
 
 {% block body %}
@@ -25,11 +25,11 @@
             <span class="text-xs text-gray-300">разово, без подписки</span>
         </div>
         <h1 class="text-4xl md:text-6xl font-black leading-tight mb-6 text-gray-900">
-            Ваша карточка уже собрана.<br>Осталось активировать.
+            Оформим карточку<br>вашего бренда
         </h1>
         <p class="text-lg md:text-xl text-gray-600 max-w-2xl mx-auto mb-8">
-            За 5 000₽ разово публикуем бренд из ваших реальных фактов и размещаем в 12 местах на WEARBASE,
-            где вас увидят — кроме маркетплейсов. Клиент и выручка остаются вашими.
+            По материалам вашего сайта подготовим описание, ответы на вопросы и ссылки на магазин.
+            Перед публикацией согласуем текст с вами. Через 30 дней пришлём отчёт о показах и переходах.
         </p>
         <div class="flex flex-col items-center gap-3">
             <a href="#lead-form" class="inline-block rounded-xl bg-gray-900 px-10 py-4 text-base font-semibold text-white hover:bg-black transition shadow-sm">
@@ -107,7 +107,7 @@
                 </li>
                 <li class="flex items-start gap-3 rounded-2xl bg-white shadow-sm p-4">
                     <span class="mt-0.5 text-green-600">✓</span>
-                    <span class="text-gray-700">Через 30 дней пришлём на почту отчёт: сколько раз вашу страницу показали в поиске и сколько человек перешли к вам на сайт</span>
+                    <span class="text-gray-700">Через 30 дней пришлём на почту отчёт: сколько раз вашу страницу показали в поиске и сколько переходов на ваш сайт мы зарегистрировали</span>
                 </li>
                 <li class="flex items-start gap-3 rounded-2xl bg-white shadow-sm p-4">
                     <span class="mt-0.5 text-gray-400">＋</span>
@@ -121,33 +121,25 @@
     {# proof #}
     <section class="border-t border-gray-100 bg-gray-50">
         <div class="container mx-auto px-4 py-16 max-w-4xl">
-            <h2 class="text-3xl font-black text-center mb-2 text-gray-900">Каталог WEARBASE растёт</h2>
-            <p class="text-center text-sm text-gray-500 mb-10">По данным Яндекс.Вебмастера и Google Search Console на 19.07.2026</p>
+            <h2 class="text-3xl font-black text-center mb-2 text-gray-900">Как находят бренды на WEARBASE</h2>
+            <p class="text-center text-sm text-gray-500 mb-10">Яндекс Метрика · 21 ноября — 18 декабря 2026 года</p>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                <div class="rounded-2xl bg-white shadow-sm p-6 text-center">
-                    <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">Показы в Яндексе за 7 недель</div>
-                    <div class="text-2xl font-black text-gray-900">425 → 8 135</div>
-                    <div class="text-sm text-green-600 font-semibold mt-1">×19</div>
-                </div>
-                <div class="rounded-2xl bg-white shadow-sm p-6 text-center">
-                    <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">Страниц каталога в поиске</div>
-                    <div class="text-2xl font-black text-gray-900">339 → 776</div>
-                    <div class="text-sm text-green-600 font-semibold mt-1">×2,3</div>
-                </div>
-                <div class="rounded-2xl bg-white shadow-sm p-6 text-center">
-                    <div class="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">Лидер каталога</div>
-                    <div class="text-2xl font-black text-gray-900">1 000+</div>
-                    <div class="text-sm text-gray-500 mt-1">показов в месяц у лучших карточек брендов</div>
-                </div>
+                {% for label, value in {
+                    'Посетителей на всём сайте': '9 694',
+                    'Визитов началось на карточках брендов': '8 702',
+                    'Из этих визитов пришло из поиска': '7 744'
+                } %}
+                    <div class="rounded-2xl bg-white shadow-sm p-6 text-center">
+                        <div class="text-2xl font-black text-gray-900">{{ value }}</div>
+                        <div class="text-sm text-gray-600 mt-1">{{ label }}</div>
+                    </div>
+                {% endfor %}
             </div>
-            <div class="rounded-2xl bg-white shadow-sm p-6 max-w-2xl mx-auto">
-                <p class="text-sm text-gray-600">
-                    <strong class="text-gray-900">Честно:</strong> цифры выше — это весь каталог WEARBASE, а не одна
-                    карточка; ваша страница становится частью этого потока. Переходов на сайты брендов пока немного
-                    и в основном по названию бренда (231 клик из Яндекса + 111 из Google Search Console за 28 дней).
-                    Продажи и трафик для конкретного бренда <strong>не гарантируем</strong>.
-                </p>
-            </div>
+            <p class="max-w-2xl mx-auto text-sm text-gray-600">
+                Здесь учтены входы на русскоязычные карточки всех брендов. Один человек мог посетить сайт несколько раз.
+                Метрика исключает распознанных роботов. Посещаемость отдельной карточки зависит от спроса на бренд.
+                Мы не гарантируем число переходов и продаж.
+            </p>
         </div>
     </section>
 
@@ -263,7 +255,7 @@
                 </details>
                 <details class="rounded-2xl bg-white shadow-sm p-6 group">
                     <summary class="font-bold cursor-pointer list-none flex justify-between items-center gap-4">Не хочу спам.<span class="text-gray-400 group-open:rotate-45 transition shrink-0">＋</span></summary>
-                    <p class="text-gray-600 mt-3">Пишем одно персональное письмо про уже готовую карточку. Отписка — в один клик по ссылке в письме, глушит все касания.</p>
+                    <p class="text-gray-600 mt-3">Адрес нужен для ответа на заявку. Оформлять подписку на рассылку не требуется.</p>
                 </details>
             </div>
         </div>
@@ -273,7 +265,7 @@
     <section id="lead-form" class="border-t border-gray-100">
         <div class="container mx-auto px-4 py-16 max-w-md">
             <h2 class="text-3xl font-black text-center mb-2 text-gray-900">Оставить заявку</h2>
-            <p class="text-center text-sm text-gray-500 mb-8">Покажем вашу готовую карточку и расскажем детали</p>
+            <p class="text-center text-sm text-gray-500 mb-8">Проверим, есть ли карточка, и согласуем с вами объём работ. Заявка не обязывает к оплате.</p>
 
             {% for message in app.flashes('error') %}
                 <div class="form-error mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{{ message }}</div>
@@ -361,7 +353,7 @@
     {
       "@type": "Question",
       "name": "Не хочу спам.",
-      "acceptedAnswer": {"@type": "Answer", "text": "Пишем одно персональное письмо про уже готовую карточку. Отписка — в один клик по ссылке в письме, глушит все касания."}
+      "acceptedAnswer": {"@type": "Answer", "text": "Адрес нужен для ответа на заявку. Оформлять подписку на рассылку не требуется."}
     }
   ]
 }

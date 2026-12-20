@@ -21,6 +21,24 @@ use App\Entity\User;
  */
 class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
 {
+    public function testOnlyBrandSignupOffersOptionalPlacementBeforeEnteringData(): void
+    {
+        $this->skipIfNoDatabase();
+        $client = static::createClient();
+        $client->request('GET', '/register');
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorNotExists('a[href*="/for-brands/placement"]');
+
+        $page = $client->request('GET', '/register?brand=1');
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorExists('form input[name="brand_registration_form[brandTitle]"]');
+        $link = $page->selectLink('Оформление под ключ за 5 000 ₽ разово')->link();
+        $this->assertStringEndsWith('/ru/for-brands/placement?via=brand-registration', $link->getUri());
+        $client->click($link);
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorExists('#lead-form form[action$="/placement/lead"]');
+    }
+
     public function testBrandRegistrationCreatesAccountBrandAndTrial(): void
     {
         $this->skipIfNoDatabase();

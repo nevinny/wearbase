@@ -44,7 +44,9 @@ class LandingPlacementControllerTest extends DatabaseDependentWebTestCase
         $client->request('GET', '/ru/for-brands/placement');
 
         $this->assertResponseIsSuccessful();
-        $this->assertSelectorTextContains('h1', 'Ваша карточка уже собрана');
+        $this->assertSelectorTextContains('h1', 'Оформим карточку');
+        $this->assertSelectorTextContains('#lead-form', 'Заявка не обязывает к оплате');
+        $this->assertStringNotContainsString('уже собрана', (string) $client->getResponse()->getContent());
         $this->assertSelectorExists('form[action*="/for-brands/placement/lead"]');
     }
 
