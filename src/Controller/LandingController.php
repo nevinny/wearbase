@@ -19,6 +19,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Contracts\Cache\CacheInterface;
+use Symfony\Contracts\Cache\ItemInterface;
 
 class LandingController extends AbstractController
 {
@@ -80,17 +82,23 @@ class LandingController extends AbstractController
      * НЕ трогает подписочный лендинг forBrands() выше. URL уходит в холодные письма — не переносить.
      */
     #[Route('/{_locale}/for-brands/placement', name: 'landing_for_brands_placement', requirements: ['_locale' => 'en|ru'], defaults: ['_locale' => 'ru'])]
-    public function forBrandsPlacement(BrandRepository $repo): Response
+    public function forBrandsPlacement(BrandRepository $repo, PaymentService $paymentService): Response
     {
         $exampleBrands = $repo->findFeaturedBrands(1, withLogo: true);
 
         return $this->render('tailwind/landing/for-brands-placement.html.twig', [
             'exampleBrand' => $exampleBrands[0] ?? null,
+            'onlinePayment' => $paymentService->isConfigured(),
         ]);
     }
 
     #[Route('/{_locale}/for-brands/placement/lead', name: 'landing_placement_lead', requirements: ['_locale' => 'en|ru'], defaults: ['_locale' => 'ru'], methods: ['POST'])]
-    public function placementLead(Request $request, EntityManagerInterface $em, AdminNotifier $adminNotifier): Response
+    public function placementLead(
+        Request $request,
+        EntityManagerInterface $em,
+        AdminNotifier $adminNotifier,
+        CacheInterface $cache,
+    ): Response
     {
         $locale = $request->getLocale();
 
@@ -124,13 +132,28 @@ class LandingController extends AbstractController
             $lead->setWebsite($website !== '' ? $website : null);
             $em->persist($lead);
             $em->flush();
+        }
 
-            $adminNotifier->send(sprintf(
+        // Email уникален. Для посетителя с бесплатной заявкой сохраняем её без изменений,
+        // но сообщаем о новом запросе на размещение не чаще раза в час.
+        if ($existing?->getSource() !== 'for-brands-placement') {
+            $message = sprintf(
                 "\xF0\x9F\x92\xB0 <b>Заявка «Размещение под ключ»</b>\nБренд: %s\nEmail: %s\nСайт/соцсеть: %s",
                 htmlspecialchars($brandName, ENT_QUOTES, 'UTF-8'),
                 htmlspecialchars($email, ENT_QUOTES, 'UTF-8'),
                 htmlspecialchars($website !== '' ? $website : '—', ENT_QUOTES, 'UTF-8'),
-            ));
+            );
+            if (!$existing) {
+                $adminNotifier->send($message);
+            } else {
+                $key = 'placement_request.' . hash('sha256', strtolower($email));
+                $cache->get($key, static function (ItemInterface $item) use ($adminNotifier, $message): bool {
+                    $item->expiresAfter(3600);
+                    $adminNotifier->send($message);
+
+                    return true;
+                }, 0.0);
+            }
         }
 
         return $this->redirectToRoute('landing_placement_thanks', ['_locale' => $locale]);

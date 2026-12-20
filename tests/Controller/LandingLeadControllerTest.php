@@ -46,6 +46,22 @@ class LandingLeadControllerTest extends DatabaseDependentWebTestCase
         $this->assertCount(1, $crawler->filter('form[action*="/landing/lead"] input[name="source"][value="for-brands"]'));
     }
 
+    public function testReportRequestIsSeparateFromPaidPlacement(): void
+    {
+        $this->skipIfNoDatabase();
+        $client = static::createClient();
+        $client->request('GET', '/ru/for-brands');
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorTextContains('#brand-report', '28 полных дней');
+        $this->assertSelectorExists('#brand-report a[href^="mailto:hello@mail.wearbase.ru?"]');
+        $this->assertSelectorExists('#brand-report a[href="/ru/for-brands/placement"]');
+        $this->assertSelectorNotExists('#brand-report form');
+
+        $client->request('GET', '/en/for-brands');
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorNotExists('#brand-report');
+    }
+
     public function testForBrandsLeadStoresBrandNameAndWebsite(): void
     {
         $this->skipIfNoDatabase();

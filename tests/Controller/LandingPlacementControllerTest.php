@@ -7,6 +7,7 @@ namespace App\Tests\Controller;
 use App\Entity\LandingLead;
 use App\Notification\AdminNotifier;
 use App\Notification\TelegramNotifier;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
@@ -78,7 +79,9 @@ class LandingPlacementControllerTest extends DatabaseDependentWebTestCase
         $this->assertSame('https://example.com/testbrand', $lead->getWebsite());
     }
 
-    public function testLeadAdminPingGoesToTelegramOnlyAfterResponseHandled(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testLeadAdminPingGoesToTelegramOnlyAfterResponseHandled(bool $hadFreeLead): void
     {
         $this->skipIfNoDatabase();
         $client = static::createClient();
@@ -99,6 +102,12 @@ class LandingPlacementControllerTest extends DatabaseDependentWebTestCase
 
         $email = 'placement-tg-' . uniqid() . '@example.com';
         $this->fixtureEmails[] = $email;
+        $em = $container->get('doctrine.orm.entity_manager');
+        if ($hadFreeLead) {
+            $em->persist((new LandingLead())->setEmail($email)->setSource('for-brands')->setBrandName('Первый бренд'));
+            $em->flush();
+            $calls = [];
+        }
         $crawler = $client->request('GET', '/ru/for-brands/placement');
         $form = $crawler->selectButton('Оставить заявку')->form([
             'brand_name' => 'Отложенный Бренд',
@@ -113,6 +122,15 @@ class LandingPlacementControllerTest extends DatabaseDependentWebTestCase
             $this->assertFalse($call['inRequest'], 'TG не вызывается внутри обработки запроса');
         }
         $this->assertStringContainsString('Отложенный Бренд', end($calls)['text']);
+        $leads = $em->getRepository(LandingLead::class)->findBy(['email' => $email]);
+        $this->assertCount(1, $leads);
+        $this->assertSame($hadFreeLead ? 'for-brands' : 'for-brands-placement', $leads[0]->getSource());
+        $this->assertSame($hadFreeLead ? 'Первый бренд' : 'Отложенный Бренд', $leads[0]->getBrandName());
+
+        $calls = [];
+        $client->submit($form);
+        $this->assertResponseRedirects('/ru/for-brands/placement/thanks');
+        $this->assertSame([], $calls, 'Повтор той же заявки не дублирует уведомление');
     }
 
     public function testHoneypotFieldSilentlyDropsLead(): void
