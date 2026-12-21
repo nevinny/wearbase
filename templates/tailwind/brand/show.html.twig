@@ -256,7 +256,7 @@
                             </p>
                         {% endif %}
 
-                        {# CTA «Я владелец» #}
+                        {% set reportAvailable = show_locale == 'ru' and brand.published and not brand.closed and not brand.merged and brand.originStatus not in ['foreign', 'unknown'] %}
                         <div class="mt-6">
                             {% if app.user and isMemberOfThisBrand %}
                                 <a href="{{ path('brand_dashboard') }}"
@@ -266,7 +266,7 @@
                                     </svg>
                                     Кабинет бренда
                                 </a>
-                            {% elseif not brand.isForeignOrigin %}
+                            {% elseif not brand.isForeignOrigin and not reportAvailable %}
                                 <a href="{{ path('brand_claim_new', {id: brand.id}) }}"
                                    class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-800 hover:border-gray-900 hover:text-gray-900 transition shadow-sm">
                                     <svg class="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -276,13 +276,18 @@
                                     Я владелец бренда
                                 </a>
                             {% endif %}
-                            {% if show_locale == 'ru' and brand.published and not brand.closed and not brand.merged and brand.originStatus not in ['foreign', 'unknown'] %}
-                                <div class="mt-4 text-sm">
-                                    <p class="text-gray-600">Представляете {{ _bt }}?</p>
+                            {% if reportAvailable %}
+                                <div class="mt-4 max-w-xl mx-auto lg:mx-0 text-sm">
                                     <a href="{{ path('brand_report_request', {slug: brand.slug}) }}" rel="nofollow"
-                                       class="inline-block py-2 font-semibold text-indigo-700 underline underline-offset-4 hover:text-indigo-900">
-                                        Бесплатный отчёт о визитах и переходах за 28 дней
+                                       class="group block rounded-xl border border-indigo-200 bg-white p-4 hover:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-600">
+                                        {% if not (app.user and isMemberOfThisBrand) %}
+                                            <span class="block font-semibold text-indigo-700 group-hover:underline">Получить статистику и взять карточку под управление →</span>
+                                        {% endif %}
+                                        <span class="block mt-1 text-gray-700">Бесплатный отчёт о визитах и переходах за 28 дней</span>
                                     </a>
+                                    {% if not (app.user and isMemberOfThisBrand) %}
+                                        <a href="{{ path('brand_claim_new', {id: brand.id}) }}" class="inline-block py-3 text-gray-700 underline underline-offset-4 hover:text-gray-900">Подать заявку на управление без отчёта</a>
+                                    {% endif %}
                                 </div>
                             {% endif %}
                         </div>

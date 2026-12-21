@@ -7,6 +7,8 @@ namespace App\Tests\Controller;
 use App\Entity\Brand;
 use Doctrine\DBAL\Connection;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCase
@@ -21,6 +23,7 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
         $this->skipIfNoDatabase();
         // Кэш лимитера переживает перезапуски PHPUnit. Тестируем реальный лимит с отдельного IP.
         $this->client = static::createClient([], ['REMOTE_ADDR' => '2001:db8::' . bin2hex(random_bytes(2)) . ':' . bin2hex(random_bytes(2))]);
+        static::getContainer()->get('limiter.brand_report')->create('email-' . hash('sha256', 'owner@example.com'))->reset();
     }
 
     protected function tearDown(): void
@@ -70,8 +73,9 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
         $form = $this->form('report-first');
         $this->client->request('POST', $path, $form);
         self::assertResponseRedirects($path, 303);
+        $this->assertEmailCount(1);
         $this->client->followRedirect();
-        self::assertSelectorTextContains('h1', 'Запрос принят');
+        self::assertSelectorTextContains('h1', 'Проверьте почту');
         self::assertStringNotContainsString('owner@example.com', strtolower($this->client->getResponse()->getContent()));
         $row = $this->db()->fetchAssociative('SELECT * FROM brand_report_request WHERE brand_id = ?', [$a]);
         self::assertSame('owner@example.com', $row['email']);
@@ -82,6 +86,7 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
         foreach (['1', '0'] as $placement) {
             $this->client->request('POST', $path, ['placement' => $placement] + $form);
             self::assertResponseRedirects($path, 303);
+            $this->assertEmailCount(0);
         }
         self::assertSame([1], array_map('intval', $this->db()->fetchFirstColumn('SELECT placement_requested FROM brand_report_request WHERE brand_id = ?', [$a])));
         $second = $this->form('report-second');
@@ -90,6 +95,133 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
         $this->client->request('POST', self::PATH . 'report-second', $second);
         self::assertResponseRedirects(self::PATH . 'report-second', 303);
         self::assertSame(2, (int) $this->db()->fetchOne("SELECT COUNT(*) FROM brand_report_request WHERE email = 'owner@example.com'"));
+    }
+
+    private function requestConfirmation(string $slug, bool $marketing): string
+    {
+        $path = self::PATH . $slug;
+        $this->client->request('POST', $path, ['marketing' => $marketing ? '1' : '0'] + $this->form($slug));
+        self::assertResponseRedirects($path, 303);
+        $this->assertEmailCount(1);
+        $mail = $this->getMailerMessage();
+        self::assertInstanceOf(TemplatedEmail::class, $mail);
+        $this->assertEmailAddressContains($mail, 'To', 'owner@example.com');
+        self::assertSame(1, preg_match('~href="https://wearbase\.ru(' . $path . '/confirm/[a-f0-9]{64})"~', $mail->getHtmlBody(), $matches));
+        $confirmationPath = $matches[1];
+
+        return $confirmationPath;
+    }
+
+    private function report(int $id): array
+    {
+        return $this->db()->fetchAssociative('SELECT * FROM brand_report_request WHERE brand_id = ?', [$id]);
+    }
+
+    #[DataProvider('marketingChoices')]
+    public function testConfirmationVerifiesEmailAndHonorsBothMarketingChoices(
+        bool $requested,
+        string $confirmed,
+        bool $subscribed,
+    ): void {
+        $id = $this->brand('report-confirm')->getId();
+        $path = $this->requestConfirmation('report-confirm', $requested);
+        $row = $this->report($id);
+        self::assertSame(hash('sha256', basename($path)), $row['confirmation_hash']);
+        self::assertNull($row['email_verified_at']);
+        self::assertNull($row['marketing_consent']);
+
+        $confirmation = $this->client->request('GET', $path);
+        self::assertResponseIsSuccessful();
+        self::assertSame($row, $this->report($id));
+        self::assertCount($requested ? 1 : 0, $confirmation->filter('button[name="marketing"][value="1"]'));
+        $token = $confirmation->filter('form input[name="_token"]')->attr('value');
+
+        $this->client->request('POST', $path, ['_token' => 'invalid', 'marketing' => $confirmed]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame($row, $this->report($id));
+
+        $this->client->request('POST', $path, ['_token' => $token, 'marketing' => $confirmed]);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('a[href="/brand-claim/' . $id . '"]');
+        $verified = $this->report($id);
+        self::assertNotNull($verified['email_verified_at']);
+        if ($subscribed) {
+            self::assertSame(\App\Service\BrandReportInbox::CONSENT, $verified['marketing_consent']);
+            self::assertSelectorExists('a[href="' . self::PATH . 'unsubscribe/' . $verified['unsubscribe_token'] . '"]');
+        } else {
+            self::assertNull($verified['marketing_consent']);
+            self::assertNull($verified['unsubscribe_token']);
+        }
+        self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM brand_claim WHERE brand_id = ?', [$id]));
+
+        $this->client->request('POST', $path, ['_token' => $token, 'marketing' => '1']);
+        self::assertResponseStatusCodeSame(410);
+        self::assertSame($verified, $this->report($id));
+    }
+
+    public static function marketingChoices(): iterable
+    {
+        yield 'явное согласие в обоих шагах' => [true, '1', true];
+        yield 'подтверждена только почта' => [true, '0', false];
+        yield 'согласие в первом шаге отсутствует' => [false, '1', false];
+    }
+
+    public function testResendReplacesOldLinkAndCannotSwitchBrands(): void
+    {
+        $id = $this->brand('report-resend')->getId();
+        $this->brand('report-other');
+        $old = $this->requestConfirmation('report-resend', true);
+        $this->client->request('GET', str_replace('report-resend', 'report-other', $old));
+        self::assertResponseStatusCodeSame(410);
+        $this->db()->update('brand_report_request', ['confirmation_sent_at' => '2000-01-01 00:00:00'], ['brand_id' => $id]);
+        $new = $this->requestConfirmation('report-resend', false);
+        $this->client->request('GET', $old);
+        self::assertResponseStatusCodeSame(410);
+        $this->client->request('GET', $new);
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('Referrer-Policy', 'no-referrer');
+        self::assertStringNotContainsString('mc.yandex.ru', $this->client->getResponse()->getContent());
+        self::assertSelectorNotExists('button[name="marketing"][value="1"]');
+    }
+
+    public function testExpiredLinkCannotVerifyEmail(): void
+    {
+        $id = $this->brand('report-expired')->getId();
+        $path = $this->requestConfirmation('report-expired', false);
+        $confirmation = $this->client->request('GET', $path);
+        $token = $confirmation->filter('form input[name="_token"]')->attr('value');
+
+        $this->db()->update('brand_report_request', ['confirmation_expires_at' => '2000-01-01 00:00:00'], ['brand_id' => $id]);
+        $this->client->request('POST', $path, ['_token' => $token, 'marketing' => '0']);
+        self::assertResponseStatusCodeSame(410);
+        self::assertNull($this->report($id)['email_verified_at']);
+    }
+
+    public function testUnsubscribeRequiresPostAndAppliesToEveryBrandForTheEmail(): void
+    {
+        $ids = [];
+        foreach (['report-unsubscribe-one', 'report-unsubscribe-two'] as $slug) {
+            $ids[] = $this->brand($slug)->getId();
+            $path = $this->requestConfirmation($slug, true);
+            $confirmation = $this->client->request('GET', $path);
+            $this->client->request('POST', $path, [
+                '_token' => $confirmation->filter('form input[name="_token"]')->attr('value'),
+                'marketing' => '1',
+            ]);
+            self::assertResponseIsSuccessful();
+        }
+
+        $path = self::PATH . 'unsubscribe/' . $this->report($ids[0])['unsubscribe_token'];
+        $page = $this->client->request('GET', $path);
+        self::assertResponseIsSuccessful();
+        foreach ($ids as $id) {
+            self::assertNull($this->report($id)['unsubscribed_at']);
+        }
+        $this->client->request('POST', $path, ['_token' => $page->filter('form input[name="_token"]')->attr('value')]);
+        self::assertResponseIsSuccessful();
+        foreach ($ids as $id) {
+            self::assertNotNull($this->report($id)['unsubscribed_at']);
+        }
     }
 
     public function testInvalidDataHoneypotAndFloodNeverPersist(): void

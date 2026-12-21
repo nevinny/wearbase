@@ -95,11 +95,12 @@ final class BrandShowProductsTest extends DatabaseDependentWebTestCase
         $selector = 'a[href^="/ru/for-brands/report/"]';
         $page = $client->request('GET', '/ru/brands/report-domestic');
         $this->assertResponseIsSuccessful();
-        $this->assertSelectorTextContains($selector, 'Бесплатный отчёт');
+        $this->assertSelectorTextContains($selector, 'Получить статистику и взять карточку под управление');
         $this->assertSame('/ru/for-brands/report/report-domestic', $page->filter($selector)->attr('href'));
         $client->click($page->filter($selector)->link());
         $this->assertResponseIsSuccessful();
         $this->assertSelectorExists('form input[name="email"][required]');
+        $this->assertSelectorExists('form input[type="checkbox"][name="marketing"][value="1"]:not([required]):not([checked])');
         $this->assertSelectorNotExists('script[src*="mc.yandex"]');
         $this->assertStringNotContainsString('mc.yandex.ru', (string) $client->getResponse()->getContent());
 

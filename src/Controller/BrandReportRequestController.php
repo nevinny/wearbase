@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Entity\Brand;
-use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use App\Repository\BrandUserRepository;
+use App\Service\BrandReportInbox;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -17,18 +17,18 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final class BrandReportRequestController extends AbstractController
 {
+    public function __construct(
+        private readonly BrandReportInbox $inbox,
+        private readonly BrandUserRepository $members,
+    ) {}
+
     #[Route('/ru/for-brands/report/{slug}', name: 'brand_report_request', defaults: ['_locale' => 'ru'], methods: ['GET', 'POST'])]
     public function __invoke(
         #[MapEntity(mapping: ['slug' => 'slug'])] Brand $brand,
         Request $request,
-        Connection $db,
         RateLimiterFactory $brandReportLimiter,
     ): Response {
-        if ($brand->getStatus() !== Statuses::Active || $brand->isClosed() || $brand->isMerged()
-            || $brand->isForeignOrigin() || $brand->getOriginStatus() === 'unknown') {
-            throw $this->createNotFoundException();
-        }
-
+        $this->checkBrand($brand);
         $key = 'brand_report_' . $brand->getId();
         $error = null;
         $status = 200;
@@ -49,31 +49,97 @@ final class BrandReportRequestController extends AbstractController
             } elseif ($form->get('consent') !== '1') {
                 $error = 'Для ответа на запрос нужно согласие на обработку персональных данных.';
                 $status = 422;
-            } else {
-                $now = new \DateTimeImmutable();
-                $identity = ['brand_id' => $brand->getId(), 'email' => $email, 'request_day' => $now->format('Y-m-d')];
-                $placement = $form->get('placement') === '1';
-                try {
-                    $db->insert('brand_report_request', $identity + [
-                        'created_at' => $now->format('Y-m-d H:i:s'),
-                        'placement_requested' => (int) $placement,
-                    ]);
-                } catch (UniqueConstraintViolationException) {
-                    // Повтор за тот же день не отменяет уже запрошенные условия размещения.
-                    if ($placement) {
-                        $db->update('brand_report_request', ['placement_requested' => 1], $identity);
-                    }
-                }
-
+            } elseif (!$brandReportLimiter->create('email-' . hash('sha256', $email))->consume()->isAccepted()) {
+                $error = 'Слишком много запросов. Попробуйте через час.';
+                $status = 429;
+            } elseif ($this->inbox->request($brand, $email, $form->get('placement') === '1', $form->get('marketing') === '1')) {
                 return $this->accepted($brand, $key);
+            } else {
+                $error = 'Не удалось отправить письмо. Попробуйте ещё раз позже.';
+                $status = 503;
             }
         }
 
-        return $this->render('tailwind/landing/brand-report-request.html.twig', [
-            'brand' => $brand,
+        return $this->page($brand, [
             'submitted' => $request->isMethod('GET') && $request->getSession()->getFlashBag()->get($key) !== [],
             'error' => $error,
-        ])->setStatusCode($status)->setPrivate()->setCache(['no_store' => true]);
+        ], $status);
+    }
+
+    #[Route('/ru/for-brands/report/{slug}/confirm/{token}', name: 'brand_report_confirm',
+        requirements: ['token' => '[a-f0-9]{64}'], defaults: ['_locale' => 'ru'], methods: ['GET', 'POST'])]
+    public function confirm(
+        #[MapEntity(mapping: ['slug' => 'slug'])] Brand $brand,
+        string $token,
+        Request $request,
+    ): Response {
+        $this->checkBrand($brand);
+        $pending = $this->inbox->pending($brand, $token);
+        if (!$pending) {
+            return $this->page($brand, ['stage' => 'invalid'], 410);
+        }
+
+        $marketing = (bool) $pending['marketing_requested'];
+        if ($request->isMethod('GET')) {
+            return $this->page($brand, ['stage' => 'confirm', 'marketingRequested' => $marketing]);
+        }
+        if (!$this->isCsrfTokenValid('confirm_report_' . $brand->getId(), (string) $request->request->get('_token'))) {
+            return $this->page($brand, [
+                'stage' => 'confirm', 'marketingRequested' => $marketing,
+                'error' => 'Сессия истекла. Попробуйте ещё раз.',
+            ], 403);
+        }
+
+        $subscribe = $marketing && $request->request->get('marketing') === '1';
+        $result = $this->inbox->confirm((int) $pending['id'], $token, $subscribe);
+        if (!$result) {
+            return $this->page($brand, ['stage' => 'invalid'], 410);
+        }
+
+        return $this->page($brand, ['stage' => 'verified'] + $result);
+    }
+
+    #[Route('/ru/for-brands/report/unsubscribe/{token}', name: 'brand_report_unsubscribe',
+        requirements: ['token' => '[a-f0-9]{64}'], defaults: ['_locale' => 'ru'], methods: ['GET', 'POST'])]
+    public function unsubscribe(string $token, Request $request): Response
+    {
+        $done = $request->isMethod('POST');
+        if ($done) {
+            if (!$this->isCsrfTokenValid('unsubscribe_report', (string) $request->request->get('_token'))) {
+                throw $this->createAccessDeniedException();
+            }
+            if (!$this->inbox->unsubscribe($token)) {
+                throw $this->createNotFoundException();
+            }
+        }
+
+        return $this->privatePage('brand-report-unsubscribe', ['done' => $done]);
+    }
+
+    private function checkBrand(Brand $brand): void
+    {
+        if ($brand->getStatus() !== Statuses::Active || $brand->isClosed() || $brand->isMerged()
+            || $brand->isForeignOrigin() || $brand->getOriginStatus() === 'unknown') {
+            throw $this->createNotFoundException();
+        }
+    }
+
+    private function page(Brand $brand, array $context, int $status = 200): Response
+    {
+        return $this->privatePage('brand-report-request', $context + [
+            'brand' => $brand,
+            'marketingConsent' => BrandReportInbox::CONSENT,
+            'isMemberOfThisBrand' => $this->getUser() && $this->members->findOneBy(['brand' => $brand, 'user' => $this->getUser()]),
+            'error' => null,
+        ])->setStatusCode($status);
+    }
+
+    private function privatePage(string $name, array $context): Response
+    {
+        $response = $this->render("tailwind/landing/{$name}.html.twig", $context);
+        $response->headers->set('Referrer-Policy', 'no-referrer');
+
+        return $response->setPrivate()->setCache(['no_store' => true]);
     }
 
     private function accepted(Brand $brand, string $key): Response

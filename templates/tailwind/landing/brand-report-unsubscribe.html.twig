@@ -1,0 +1,18 @@
+{% extends 'tailwind/app.html.twig' %}
+{% block title %}Рассылка для брендов · WEARBASE{% endblock %}
+{% block metrika %}{% endblock %}
+{% block body %}
+    <section class="w-full max-w-xl mx-auto px-4 py-12">
+        {% if done %}
+            <h1 class="text-2xl font-bold">Вы отписались от рассылки для брендов</h1>
+            <p class="mt-4">На этот адрес больше не будут приходить новости и предложения для представителей брендов.</p>
+        {% else %}
+            <h1 class="text-2xl font-bold">Отписаться от писем для брендов?</h1>
+            <p class="mt-4">Это отключит новости и предложения WEARBASE для всех брендов на этом адресе. Ответы на запросы отчётов продолжат приходить.</p>
+            <form method="post" class="mt-6">
+                <input type="hidden" name="_token" value="{{ csrf_token('unsubscribe_report') }}">
+                <button type="submit" class="rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Отписаться</button>
+            </form>
+        {% endif %}
+    </section>
+{% endblock %}
