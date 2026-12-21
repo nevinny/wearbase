@@ -33,4 +33,28 @@ class BrandReportRequest
 
     #[ORM\Column]
     private bool $placementRequested;
+
+    #[ORM\Column(length: 64, nullable: true, unique: true)]
+    private ?string $confirmationHash = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $confirmationSentAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $confirmationExpiresAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $emailVerifiedAt = null;
+
+    #[ORM\Column(options: ['default' => false])]
+    private bool $marketingRequested = false;
+
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $marketingConsent = null;
+
+    #[ORM\Column(length: 64, nullable: true, unique: true)]
+    private ?string $unsubscribeToken = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $unsubscribedAt = null;
 }
