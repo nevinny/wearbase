@@ -47,7 +47,7 @@ class ApplicationMatcherTest extends TestCase
         ];
         $pages = [['url' => 'https://ahsilk.ru/', 'html' => self::AHSILK_HTML]];
 
-        $result = $this->matcher->evaluate($brand, $pages, 'ahsilk.ru', 'ah.silk@yandex.ru');
+        $result = $this->matcher->evaluate($brand, $pages, 'ahsilk.ru', 'ah.silk@yandex.ru', true);
 
         $this->assertSame('confirmed', $result['identity_match']);
         $this->assertSame('unconfirmed', $result['control_proof']); // yandex.ru ≠ ahsilk.ru
@@ -61,7 +61,11 @@ class ApplicationMatcherTest extends TestCase
         $brand = ['title' => 'Ah Silk', 'phone' => '+7 968 614 6174'];
         $pages = [['url' => 'https://ahsilk.ru/', 'html' => self::AHSILK_HTML]];
 
-        $result = $this->matcher->evaluate($brand, $pages, 'ahsilk.ru', 'owner@ahsilk.ru');
+        $unverified = $this->matcher->evaluate($brand, $pages, 'ahsilk.ru', 'owner@ahsilk.ru');
+        $this->assertSame('confirmed', $unverified['identity_match']);
+        $this->assertSame('unconfirmed', $unverified['control_proof']);
+
+        $result = $this->matcher->evaluate($brand, $pages, 'ahsilk.ru', 'owner@ahsilk.ru', true);
 
         $this->assertSame('confirmed', $result['control_proof']);
     }

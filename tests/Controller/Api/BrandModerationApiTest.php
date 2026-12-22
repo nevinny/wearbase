@@ -136,6 +136,24 @@ class BrandModerationApiTest extends WebTestCase
         $this->assertSame(BrandModeration::SOURCE_MANUAL, $moderation->getSource());
     }
 
+    public function testOldAgentCannotConfirmControlWithoutVerifiedOwner(): void
+    {
+        $client = static::createClient();
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $brand = (new Brand())->setTitle('Без подтверждения')->setSlug('no-verified-owner')->setStatus(Statuses::New);
+        $em->persist($brand);
+        $em->flush();
+
+        $this->postVerdict($client, json_encode([
+            'slug' => 'no-verified-owner', 'control_proof' => 'confirmed', 'summary' => 'control=confirmed',
+        ], JSON_THROW_ON_ERROR));
+        self::assertResponseIsSuccessful();
+        $moderation = $em->getRepository(BrandModeration::class)->findOneBy(['brand' => $brand]);
+        self::assertSame('unconfirmed', $moderation->getControlProof());
+        self::assertSame('control=unconfirmed', $moderation->getSummary());
+        self::assertSame(Statuses::New, $brand->getStatus());
+    }
+
     public function testVerdictWithLinksCreatesBrandLinkAndSkipsDuplicates(): void
     {
         $client = static::createClient();

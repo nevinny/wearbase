@@ -307,15 +307,20 @@ class ModerateTickCommand extends Command
             $pages,
             $officialDomain,
             $item['owner_email'] ?? null,
+            ($item['owner_email_verified'] ?? false) === true,
         );
 
-        [$missing, $checklistFlags] = $this->checklist($item);
+        // Чек-лист учитывает ссылки, которые прод сохранит вместе с этим вердиктом.
+        $links = $this->buildLinksPayload($match, $pages);
+        [$missing, $checklistFlags] = $this->checklist($item, $links);
         $redFlags = array_merge($siteFlags, $checklistFlags, $this->duplicateFlags($title, $ownSite, $slug));
 
         [$nicheStatus, $originStatus, $note] = $this->classifyOnMacIfMirrored($slug);
-        $verdict = $this->decideVerdict($match, $redFlags, $nicheStatus, $originStatus);
+        $verdict = $this->decideVerdict($match, $redFlags, $nicheStatus, $originStatus, $missing);
+        if (!empty($item['owner_email']) && empty($item['owner_email_verified'])) {
+            $note .= '. Владелец ещё не подтвердил почту';
+        }
         $summary = $this->buildSummary($match, $missing, $redFlags, $note, $searchDown);
-        $links   = $this->buildLinksPayload($match, $pages);
 
         $io->text(sprintf('  identity=%s control=%s verdict=%s', $match['identity_match'], $match['control_proof'], $verdict));
         if ($redFlags !== []) {
@@ -657,7 +662,7 @@ class ModerateTickCommand extends Command
     }
 
     /** @return array{0:string[],1:string[]} [missing, red_flags] */
-    private function checklist(array $item): array
+    private function checklist(array $item, array $newLinks = []): array
     {
         $missing = [];
         if (empty($item['logo'])) {
@@ -672,7 +677,8 @@ class ModerateTickCommand extends Command
         if (trim((string) ($item['description'] ?? '')) === '') {
             $missing[] = 'description';
         }
-        if ((int) ($item['link_count'] ?? 0) === 0) {
+        $noLinks = $newLinks === [] && (int) ($item['link_count'] ?? 0) === 0;
+        if ($noLinks) {
             $missing[] = 'links';
         }
 
@@ -683,7 +689,7 @@ class ModerateTickCommand extends Command
         if ((int) ($item['product_count'] ?? 0) > 0 && empty($item['has_priced_product'])) {
             $flags[] = 'product_without_price';
         }
-        if ((int) ($item['link_count'] ?? 0) === 0) {
+        if ($noLinks) {
             $flags[] = 'no_links';
         }
         if (trim((string) ($item['description'] ?? '')) === '' && trim((string) ($item['anons'] ?? '')) === '' && (int) ($item['product_count'] ?? 0) === 0) {
@@ -765,12 +771,14 @@ class ModerateTickCommand extends Command
      *
      * @param array{identity_match:string,control_proof:string,evidence:mixed} $match @param string[] $redFlags
      */
-    private function decideVerdict(array $match, array $redFlags, ?string $nicheStatus, ?string $originStatus): string
+    private function decideVerdict(array $match, array $redFlags, ?string $nicheStatus, ?string $originStatus, array $missing = []): string
     {
         if ($nicheStatus === 'off' || in_array($originStatus, ['foreign', 'unknown'], true)) {
             return 'reject';
         }
-        if ($redFlags !== [] || $match['identity_match'] !== 'confirmed') {
+        // Рекомендация для модератора. Год основания справочный, контроль владельца проверяется отдельно.
+        if ($redFlags !== [] || $match['identity_match'] !== 'confirmed' || $nicheStatus !== 'in'
+            || $originStatus !== 'ru' || array_diff($missing, ['founding_year']) !== []) {
             return 'request_changes';
         }
 
@@ -802,7 +810,7 @@ class ModerateTickCommand extends Command
     {
         $lines = [
             sprintf('🔎 <b>Премодерация:</b> %s', htmlspecialchars($title !== '' ? $title : '(без названия)', ENT_QUOTES, 'UTF-8')),
-            sprintf('Личность: %s · Контроль сайта: %s', $match['identity_match'], $match['control_proof']),
+            sprintf('Совпадение бренда: %s · Контроль сайта: %s', $match['identity_match'], $match['control_proof']),
         ];
         if ($searchDown) {
             $lines[] = '⚠️ поиск недоступен, анализ только по зонду доменов';
@@ -813,7 +821,7 @@ class ModerateTickCommand extends Command
         if ($redFlags !== []) {
             $lines[] = '🚩 ' . implode('; ', $redFlags);
         }
-        $lines[] = htmlspecialchars($summary, ENT_QUOTES, 'UTF-8');
+        $lines[] = 'Проверка системы: ' . htmlspecialchars($summary, ENT_QUOTES, 'UTF-8');
 
         return implode("\n", $lines);
     }

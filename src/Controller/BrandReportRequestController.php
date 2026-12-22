@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Entity\Brand;
 use App\Repository\BrandUserRepository;
+use App\Service\BrandMarketing;
 use App\Service\BrandReportInbox;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
@@ -97,6 +98,24 @@ final class BrandReportRequestController extends AbstractController
         }
 
         return $this->page($brand, ['stage' => 'verified'] + $result);
+    }
+
+    #[Route('/ru/for-brands/marketing/confirm/{token}', name: 'brand_marketing_confirm',
+        requirements: ['token' => '[a-f0-9]{64}'], defaults: ['_locale' => 'ru'], methods: ['GET', 'POST'])]
+    public function confirmMarketing(string $token, Request $request, BrandMarketing $marketing): Response
+    {
+        $consent = $marketing->pendingConsent($token);
+        $unsubscribeToken = null;
+        if ($consent && $request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('brand_marketing', (string) $request->request->get('_token'))) {
+                return $this->privatePage('brand-marketing-confirm', compact('consent', 'unsubscribeToken'))->setStatusCode(403);
+            }
+            $unsubscribeToken = $marketing->confirm($token);
+            $consent = null;
+        }
+
+        return $this->privatePage('brand-marketing-confirm', compact('consent', 'unsubscribeToken'))
+            ->setStatusCode($consent || $unsubscribeToken ? 200 : 410);
     }
 
     #[Route('/ru/for-brands/report/unsubscribe/{token}', name: 'brand_report_unsubscribe',

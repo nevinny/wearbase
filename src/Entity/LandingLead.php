@@ -14,6 +14,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\HasLifecycleCallbacks]
 class LandingLead
 {
+    use BrandIntakeTracking;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]

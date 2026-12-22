@@ -105,7 +105,7 @@ class ModerateTickCommandTest extends TestCase
         yield 'no_trace + null niche/origin -> request_changes'      => ['no_trace', null, null, [], 'request_changes'];
         yield 'unconfirmed + null niche/origin -> request_changes'   => ['unconfirmed', null, null, [], 'request_changes'];
         yield 'weak + null niche/origin -> request_changes'          => ['weak', null, null, [], 'request_changes'];
-        yield 'confirmed + no flags -> publish'                       => ['confirmed', null, null, [], 'publish'];
+        yield 'confirmed + no niche/origin -> review'                 => ['confirmed', null, null, [], 'request_changes'];
         yield 'confirmed + red flags -> request_changes (человек)'   => ['confirmed', null, null, ['no_links'], 'request_changes'];
         yield 'confirmed + niche off -> reject (гейт важнее identity)' => ['confirmed', 'off', null, [], 'reject'];
         yield 'no_trace + niche off -> reject (гейт важнее no_trace)'  => ['no_trace', 'off', null, [], 'reject'];
@@ -376,6 +376,17 @@ class ModerateTickCommandTest extends TestCase
 
     // ── checklist(): inn/production_place не собираются на этапе самрега — не missing ───
 
+    public function testIncompleteCardAndMissingLinksRemainActionable(): void
+    {
+        $command = $this->makeCommand();
+        [$missing, $flags] = $this->invoke($command, 'checklist', [['link_count' => 0]]);
+        self::assertContains('links', $missing);
+        self::assertContains('no_links', $flags);
+        $args = [['identity_match' => 'confirmed'], [], 'in', 'ru'];
+        self::assertSame('request_changes', $this->invoke($command, 'decideVerdict', [...$args, ['price']]));
+        self::assertSame('publish', $this->invoke($command, 'decideVerdict', [...$args, ['founding_year']]));
+    }
+
     public function testChecklistNoLongerRequiresInnOrProductionPlace(): void
     {
         $command = $this->makeCommand();
@@ -447,7 +458,8 @@ class ModerateTickCommandTest extends TestCase
         );
 
         $command = $this->makeCommand(null, $scraper, null, null, $sourceFinder, $em, $httpClient);
-        $item = ['title' => 'Русский бренд АХ!', 'email' => 'ah.silk@yandex.ru', 'phone' => '+7 968 614 6174', 'brand_id' => 123];
+        $item = ['title' => 'AH Silk', 'email' => 'info@ahsilk.ru', 'phone' => '+7 968 614 6174', 'brand_id' => 123,
+            'owner_email' => 'owner@ahsilk.ru', 'owner_email_verified' => false, 'link_count' => 0];
 
         $io     = new SymfonyStyle(new ArrayInput([]), new NullOutput());
         $result = $this->invoke($command, 'processItem', [$item, $io, false]);
@@ -457,6 +469,13 @@ class ModerateTickCommandTest extends TestCase
 
         $payload = json_decode((string) $capturedBody, true, flags: JSON_THROW_ON_ERROR);
         $this->assertStringContainsString('поиск недоступен', $payload['summary']);
+        self::assertSame('confirmed', $payload['identity_match']);
+        self::assertSame('unconfirmed', $payload['control_proof']);
+        self::assertSame('request_changes', $payload['verdict']);
+        self::assertNotEmpty($payload['links']);
+        self::assertNotContains('links', $payload['missing']);
+        self::assertNotContains('no_links', $payload['red_flags']);
+        self::assertStringNotContainsString('no_links', $payload['summary']);
     }
 
     // ── Алертинг простоя: очередь непуста, вердиктов 0 → FAILURE + троттлированный TG ──

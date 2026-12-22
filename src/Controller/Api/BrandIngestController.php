@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Entity\Brand;
 use App\Entity\BrandLink;
 use App\Entity\BrandModeration;
+use App\Entity\BrandUser;
 use App\Service\Agent\BrandIngestService;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -729,6 +730,15 @@ class BrandIngestController extends AbstractController
             // Заявки не было в очереди (напр. ручной прогон мимо самрега) — заводим запись сами.
             $moderation = (new BrandModeration())->setBrand($brand)->setSource(BrandModeration::SOURCE_MANUAL);
             $em->persist($moderation);
+        }
+
+        // Старый агент мог считать совпадение домена достаточным до подтверждения почты.
+        if (($payload['control_proof'] ?? null) === 'confirmed') {
+            $owner = $em->getRepository(BrandUser::class)->findOneBy(['brand' => $brand, 'role' => BrandUser::ROLE_OWNER]);
+            if (!$owner?->getUser()?->isEmailVerified()) {
+                $payload['control_proof'] = 'unconfirmed';
+                $payload['summary'] = str_replace('control=confirmed', 'control=unconfirmed', (string) ($payload['summary'] ?? ''));
+            }
         }
 
         $moderation->setStatus(BrandModeration::STATUS_REVIEWED);

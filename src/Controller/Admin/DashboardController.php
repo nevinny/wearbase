@@ -114,6 +114,7 @@ class DashboardController extends AbstractDashboardController
         yield MenuItem::linkToCrud('Посты', 'fas fa-paper-plane', SocialPost::class);
 
         yield MenuItem::section('Заявки');
+        yield MenuItem::linkToRoute('Обращения брендов', 'fas fa-inbox', 'admin_brand_intake');
         yield MenuItem::linkToUrl('Заявки на бренды', 'fas fa-store',
             $this->generateUrl('admin', ['routeName' => 'admin_brand_claims']),
         );
