@@ -11,6 +11,7 @@ use App\Notification\EmailNotifier;
 use App\Repository\ArticleRepository;
 use App\Repository\BrandRepository;
 use App\Repository\PaymentProviderRepository;
+use App\Service\BrandMarketing;
 use App\Service\PaymentService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -190,7 +191,7 @@ class LandingController extends AbstractController
     }
 
     #[Route('/landing/lead', name: 'landing_lead', methods: ['POST'])]
-    public function leadCapture(Request $request, EntityManagerInterface $em, EmailNotifier $notifier): Response
+    public function leadCapture(Request $request, EntityManagerInterface $em, EmailNotifier $notifier, BrandMarketing $marketing): Response
     {
         $token = $request->request->get('_csrf_token');
         if (!$this->isCsrfTokenValid('landing_lead', $token)) {
@@ -209,6 +210,11 @@ class LandingController extends AbstractController
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $this->addFlash('error', 'Введите корректный email');
             return $this->redirect($request->headers->get('referer', '/'));
+        }
+
+        if ($source === 'for-brands' && $request->request->get('marketing') === '1'
+            && !$marketing->request($email, 'for-brands', $request->getClientIp())) {
+            $this->addFlash('error', 'Не удалось отправить письмо для подтверждения подписки. Заявку обработаем отдельно.');
         }
 
         $existing = $em->getRepository(LandingLead::class)->findOneBy(['email' => $email]);

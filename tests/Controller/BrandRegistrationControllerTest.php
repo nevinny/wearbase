@@ -32,6 +32,7 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
         $page = $client->request('GET', '/register?brand=1');
         $this->assertResponseIsSuccessful();
         $this->assertSelectorExists('form input[name="brand_registration_form[brandTitle]"]');
+        $this->assertSelectorExists('form input[name="brand_registration_form[marketing]"]:not([checked]):not([required])');
         $link = $page->selectLink('Оформление под ключ за 5 000 ₽ разово')->link();
         $this->assertStringEndsWith('/ru/for-brands/placement?via=brand-registration', $link->getUri());
         $client->click($link);
@@ -55,6 +56,7 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
                 'email' => $email,
                 'plainPassword' => ['first' => 'Passw0rd!123', 'second' => 'Passw0rd!123'],
                 'agreeTerms' => '1',
+                'marketing' => '1',
                 '_token' => $crawler->filter('input[name="brand_registration_form[_token]"]')->attr('value'),
             ],
             // Turnstile рендерится JS-виджетом: в тесте поле отправляем вручную
@@ -65,6 +67,11 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
         $this->assertResponseStatusCodeSame(302, 'После регистрации пользователь логинится и редиректится');
 
         $em = static::getContainer()->get('doctrine.orm.entity_manager');
+
+        $consent = $em->getConnection()->fetchAssociative('SELECT * FROM brand_marketing_consent WHERE email = ?', [$email]);
+        self::assertSame('self_register', $consent['source']);
+        self::assertNull($consent['confirmed_at']);
+        self::assertNotEmpty($consent['confirmation_hash']);
 
         $user = $em->getRepository(User::class)->findOneBy(['email' => $email]);
         $this->assertNotNull($user, 'Аккаунт бренда должен создаваться');

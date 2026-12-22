@@ -43,7 +43,56 @@ class LandingLeadControllerTest extends DatabaseDependentWebTestCase
         $this->assertResponseIsSuccessful();
         $this->assertSelectorExists('form[action*="/landing/lead"] input[name="brand_name"][required]');
         $this->assertSelectorExists('form[action*="/landing/lead"] input[name="website"]');
+        $this->assertSelectorExists('input[name="marketing"]:not([required]):not([checked])');
         $this->assertCount(1, $crawler->filter('form[action*="/landing/lead"] input[name="source"][value="for-brands"]'));
+    }
+
+    public function testBrandMarketingRequiresExplicitConfirmationAndCanBeRevoked(): void
+    {
+        $this->skipIfNoDatabase();
+        $client = static::createClient([], ['REMOTE_ADDR' => '2001:db8::' . bin2hex(random_bytes(2))]);
+        $email = 'opt-in-' . uniqid() . '@example.com';
+        $this->fixtureEmails[] = $email;
+        $row = static fn () => static::getContainer()->get('doctrine')->getConnection()->fetchAssociative(
+            'SELECT * FROM brand_marketing_consent WHERE email = ?', [$email],
+        );
+        foreach ([false, true] as $optIn) {
+            $page = $client->request('GET', '/ru/for-brands');
+            $client->submit($page->filter('form[action="/landing/lead"]')->form([
+                'brand_name' => 'Бренд', 'email' => $email, 'marketing' => $optIn,
+            ]));
+            if (!$optIn) {
+                self::assertFalse($row());
+            }
+        }
+
+        $this->assertEmailCount(1);
+        $mail = $this->getMailerMessage();
+        $this->assertEmailAddressContains($mail, 'To', $email);
+        self::assertSame(1, preg_match('~href="https://wearbase\.ru(/ru/for-brands/marketing/confirm/[a-f0-9]{64})"~', $mail->getHtmlBody(), $matches));
+        $path = $matches[1];
+        $page = $client->request('GET', $path);
+        self::assertResponseIsSuccessful();
+        self::assertNull($row()['confirmed_at']);
+        self::assertSame('for-brands', $row()['source']);
+        self::assertSame(hash('sha256', basename($path)), $row()['confirmation_hash']);
+        self::assertSelectorTextContains('main', $row()['consent_text']);
+        $form = $page->selectButton('Подтвердить подписку')->form();
+        $client->request('POST', $path, ['_token' => 'invalid']);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($row()['confirmed_at']);
+        $client->submit($form);
+        self::assertResponseIsSuccessful();
+        self::assertNotNull($row()['confirmed_at']);
+        self::assertNull($row()['confirmation_hash']);
+        $link = $client->getCrawler()->selectLink('Отписаться')->link();
+        $client->request('GET', $path);
+        self::assertResponseStatusCodeSame(410);
+        $client->click($link);
+        self::assertNull($row()['unsubscribed_at']);
+        $client->submitForm('Отписаться');
+        self::assertResponseIsSuccessful();
+        self::assertNotNull($row()['unsubscribed_at']);
     }
 
     public function testReportRequestIsSeparateFromPaidPlacement(): void

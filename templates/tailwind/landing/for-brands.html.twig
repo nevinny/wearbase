@@ -142,6 +142,12 @@
                     <label class="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1" for="lead-website">Ссылка на сайт/соцсеть (опц.)</label>
                     <input type="text" id="lead-website" name="website" placeholder="instagram.com/yourbrand" class="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
                 </div>
+                <label class="flex items-start gap-2 text-sm text-gray-700">
+                    <input type="checkbox" name="marketing" value="1" class="mt-1 h-4 w-4 shrink-0">
+                    <span>{{ constant('App\\Service\\BrandReportInbox::CONSENT') }}
+                        <span class="block mt-1 text-gray-500">Необязательно. Подтверждение придёт отдельным письмом. Отписаться можно в любой момент.</span>
+                    </span>
+                </label>
                 <input type="hidden" name="source" value="for-brands">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token('landing_lead') }}">
                 <button type="submit" class="w-full rounded-xl bg-gray-900 text-white font-semibold px-6 py-3 hover:bg-black transition text-sm">Отправить</button>

@@ -20,6 +20,8 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity(repositoryClass: BrandModerationRepository::class)]
 class BrandModeration
 {
+    use BrandIntakeTracking;
+
     public const SOURCE_SELF_REGISTER = 'self_register';
     public const SOURCE_CLAIM         = 'claim';
     public const SOURCE_MANUAL        = 'manual';

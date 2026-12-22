@@ -20,7 +20,7 @@ use App\Service\Support\EmailDomain;
  *   unconfirmed — 0 сильных сигналов (совпадение одного только названия не в счёт)
  *   no_trace    — сайта-кандидата нет вовсе ($pages === [])
  *
- * control_proof: confirmed ТОЛЬКО если домен email владельца аккаунта == домен сайта.
+ * control_proof: confirmed ТОЛЬКО если почта владельца подтверждена и её домен совпадает с доменом сайта.
  */
 final class ApplicationMatcher
 {
@@ -33,7 +33,7 @@ final class ApplicationMatcher
      * @param string|null $ownerEmail email владельца аккаунта, подавшего заявку
      * @return array{identity_match:string,control_proof:string,evidence:array<int,array{url:string,score:float,matched:array<string,bool>}>}
      */
-    public function evaluate(array $brand, array $pages, ?string $officialDomain, ?string $ownerEmail): array
+    public function evaluate(array $brand, array $pages, ?string $officialDomain, ?string $ownerEmail, bool $ownerEmailVerified = false): array
     {
         if ($pages === []) {
             return [
@@ -93,7 +93,7 @@ final class ApplicationMatcher
             default => 'unconfirmed',
         };
 
-        $controlProof = ($ownerEmail !== null && $ownerEmail !== '' && $officialDomain !== null
+        $controlProof = ($ownerEmailVerified && $ownerEmail !== null && $ownerEmail !== '' && $officialDomain !== null
             && EmailDomain::ofEmail($ownerEmail) === $officialDomain) ? 'confirmed' : 'unconfirmed';
 
         return ['identity_match' => $identityMatch, 'control_proof' => $controlProof, 'evidence' => $evidence];

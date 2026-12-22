@@ -1,0 +1,70 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+{% block page_title %}Обращения брендов{% endblock %}
+{% block main %}
+{% set moderation = {queued: 'В очереди', reviewed: 'Ждёт решения', approved: 'Одобрено', changes_requested: 'Запрошены исправления', rejected: 'Отклонено', archived: 'В архиве'} %}
+{% set verdicts = {request_changes: 'Запросить изменения', publish: 'Опубликовать', reject: 'Отклонить'} %}
+<nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Этап общения">
+    <a class="btn btn-sm {{ filter == '' ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake') }}">Все · {{ total }}</a>
+    {% for value, label in stages %}
+        <a class="btn btn-sm {{ filter == value ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake', {stage: value}) }}">{{ label }} · {{ counts[value]|default(0) }}</a>
+    {% endfor %}
+</nav>
+<p class="text-muted small">Здесь можно отметить ответ и сохранить внутреннюю заметку. Сохранение не отправляет письма и не меняет решение по публикации.</p>
+{% for row in rows %}
+    {% set key = row.kind ~ '-' ~ row.id %}
+    <article id="{{ key }}" class="card mb-3 p-3">
+        <div class="row g-3">
+            <div class="col-lg-4 text-break">
+                <h2 class="h5">{{ row.title|default('Название не указано') }}</h2>
+                {% if row.email %}<a href="mailto:{{ row.email }}">{{ row.email }}</a>{% else %}Нет почты владельца{% endif %}
+                {% if row.website %}
+                    <div class="mt-1">
+                        {% if row.website matches '#^https?://#i' %}
+                            <a href="{{ row.website }}" rel="noreferrer noopener" target="_blank">{{ row.website }}</a>
+                        {% else %}{{ row.website }}{% endif %}
+                    </div>
+                {% endif %}
+                <div class="small text-muted mt-2">
+                    {% if row.kind == 'lead' or row.lead is defined %}
+                        {% set lead = row.lead|default(row) %}
+                        Заявка №{{ lead.id }} · {{ lead.source }} · {{ lead.created_at|date('d.m.Y H:i') }}<br>
+                    {% endif %}
+                    {% if row.kind == 'registration' %}
+                        Регистрация · {{ row.created_at|date('d.m.Y H:i') }}<br>
+                        {{ row.email_verified_at ? 'Почта подтверждена' : 'Почта не подтверждена' }}<br>
+                        {{ row.email_verified_at and row.control_proof == 'confirmed' ? 'Контроль сайта подтверждён' : 'Контроль сайта не подтверждён' }}<br>
+                    {% endif %}
+                    {{ row.subscribed ? 'Подписка на письма подтверждена' : 'Нет активного согласия на рассылку' }}
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <strong>{{ row.next }}</strong>
+                {% if row.kind == 'registration' %}
+                    <div class="mt-2">Модерация №{{ row.id }} · {{ moderation[row.moderation]|default(row.moderation) }}</div>
+                    {% if row.moderation == 'reviewed' and row.verdict %}<div>Рекомендация — {{ verdicts[row.verdict]|default(row.verdict) }}</div>{% endif %}
+                    {% if row.issues %}<div class="small text-muted my-2">По последней проверке · {{ row.issues|join(' · ') }}</div>{% endif %}
+                    <a href="{{ path('admin_brand_edit', {entityId: row.brand_id}) }}">Карточка №{{ row.brand_id }}</a>
+                    {% if row.brand_status == 'active' %} · <a href="{{ path('brand_show', {_locale: 'ru', slug: row.slug}) }}">На сайте</a>{% endif %}
+                {% else %}
+                    <div class="mt-2"><a href="{{ path('admin_rag_brand', {q: row.title|default('')}) }}">Найти в каталоге</a></div>
+                {% endif %}
+            </div>
+            <form method="post" class="col-lg-4" action="{{ path('admin_brand_intake_save', {kind: row.kind, id: row.id}) }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('intake_' ~ row.kind ~ '_' ~ row.id) }}">
+                <label class="small" for="stage-{{ key }}">Этап общения</label>
+                <select class="form-select form-select-sm" id="stage-{{ key }}" name="stage">
+                    {% for value, label in stages %}
+                        <option value="{{ value }}" {{ row.intake_stage == value ? 'selected' }}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <label class="small mt-2" for="note-{{ key }}">Заметка</label>
+                <textarea class="form-control form-control-sm" id="note-{{ key }}" name="note" rows="2" maxlength="500">{{ row.intake_note }}</textarea>
+                <button class="btn btn-primary btn-sm mt-2" type="submit">Сохранить</button>
+                {% if row.intake_updated_at %}<small class="ms-2 text-muted">{{ row.intake_updated_at|date('d.m.Y H:i') }}</small>{% endif %}
+            </form>
+        </div>
+    </article>
+{% else %}
+    <p>На этом этапе пока нет обращений.</p>
+{% endfor %}
+{% endblock %}

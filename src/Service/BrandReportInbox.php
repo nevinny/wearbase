@@ -101,18 +101,30 @@ final readonly class BrandReportInbox
 
     public function unsubscribe(string $token): bool
     {
-        $email = $this->db->fetchOne('SELECT email FROM brand_report_request WHERE unsubscribe_token = ?', [$token]);
+        $email = $this->db->fetchOne(
+            'SELECT email FROM brand_report_request WHERE unsubscribe_token = ?
+             UNION ALL SELECT email FROM brand_marketing_consent WHERE unsubscribe_token = ? LIMIT 1',
+            [$token, $token],
+        );
         if (!$email) {
             return false;
         }
 
         // Отзываем согласие по адресу сразу для всех карточек, включая ещё открытые приглашения.
-        $this->db->executeStatement(
-            'UPDATE brand_report_request SET unsubscribed_at = ?, marketing_requested = CASE WHEN email_verified_at IS NULL THEN 0 ELSE marketing_requested END
-             WHERE email = ? AND (marketing_consent IS NOT NULL OR (email_verified_at IS NULL AND marketing_requested = 1))
-               AND unsubscribed_at IS NULL',
-            [date('Y-m-d H:i:s'), $email],
-        );
+        $this->db->transactional(function () use ($email): void {
+            $now = date('Y-m-d H:i:s');
+            $this->db->executeStatement(
+                'UPDATE brand_marketing_consent SET unsubscribed_at = ?, confirmation_hash = NULL
+                 WHERE email = ? AND unsubscribed_at IS NULL',
+                [$now, $email],
+            );
+            $this->db->executeStatement(
+                'UPDATE brand_report_request SET unsubscribed_at = ?, marketing_requested = CASE WHEN email_verified_at IS NULL THEN 0 ELSE marketing_requested END
+                 WHERE email = ? AND (marketing_consent IS NOT NULL OR (email_verified_at IS NULL AND marketing_requested = 1))
+                   AND unsubscribed_at IS NULL',
+                [$now, $email],
+            );
+        });
 
         return true;
     }

@@ -14,6 +14,7 @@ use App\Form\Auth\RegistrationFormType;
 use App\Notification\AdminNotifier;
 use App\Notification\EmailNotifier;
 use App\Repository\BrandRepository;
+use App\Service\BrandMarketing;
 use App\Service\ClaimFlowDetector;
 use App\Service\Look\LookShareReferralService;
 use App\Service\Referral\ReferralRewardService;
@@ -49,6 +50,7 @@ class RegisterController extends AbstractController
         ReferralRewardService $referralRewards,
         BrandRepository $brandRepo,
         ClaimFlowDetector $claimFlow,
+        BrandMarketing $marketing,
     ): Response {
         if ($this->getUser()) {
             return $this->redirectToRoute(
@@ -172,6 +174,10 @@ class RegisterController extends AbstractController
                 ['token' => $token],
             );
 
+            if ($isBrand && $form->get('marketing')->getData()
+                && !$marketing->request((string) $user->getEmail(), 'self_register', $request->getClientIp())) {
+                $this->addFlash('error', 'Кабинет создан, но письмо для подтверждения подписки не отправлено.');
+            }
 
             // Referral-хук «Поделиться луком» (спец §7): одно событие атрибуции после
             // успешной регистрации; возврат на лук — через target_path сессии (LoginSuccessHandler).

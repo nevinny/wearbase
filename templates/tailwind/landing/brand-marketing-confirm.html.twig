@@ -1,0 +1,22 @@
+{% extends 'tailwind/app.html.twig' %}
+{% block title %}Подписка для брендов · WEARBASE{% endblock %}
+{% block metrika %}{% endblock %}
+{% block body %}
+    <section class="w-full max-w-xl mx-auto px-4 py-12">
+        {% if unsubscribeToken %}
+            <h1 class="text-2xl font-bold">Подписка подтверждена</h1>
+            <p class="mt-4">Вы подписались на рассылку для представителей брендов. <a class="underline" href="{{ path('brand_report_unsubscribe', {token: unsubscribeToken}) }}">Отписаться</a></p>
+        {% elseif consent %}
+            <h1 class="text-2xl font-bold">Подписка для представителей брендов</h1>
+            <p class="mt-4">{{ consent }}</p>
+            <p class="mt-3 text-gray-600">Отписаться можно по ссылке в каждом письме рассылки.</p>
+            <form method="post" class="mt-6">
+                <input type="hidden" name="_token" value="{{ csrf_token('brand_marketing') }}">
+                <button type="submit" class="rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Подтвердить подписку</button>
+            </form>
+        {% else %}
+            <h1 class="text-2xl font-bold">Ссылка недействительна</h1>
+            <p class="mt-4">Возможно, подписка уже подтверждена или срок действия ссылки истёк.</p>
+        {% endif %}
+    </section>
+{% endblock %}

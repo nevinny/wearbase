@@ -1,0 +1,140 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repository;
+
+use App\Service\Moderation\ModerationLabels;
+use Doctrine\DBAL\Connection;
+
+final readonly class BrandIntakeRepository
+{
+    public const STAGES = [
+        'new' => 'Новое',
+        'working' => 'В работе',
+        'replied' => 'Ответили',
+        'waiting' => 'Ждём бренд',
+        'closed' => 'Завершено',
+    ];
+
+    public function __construct(private Connection $db) {}
+
+    /** @return list<array<string, mixed>> */
+    public function all(): array
+    {
+        $leads = $this->db->fetchAllAssociative(
+            'SELECT id, email, source, brand_name AS title, website, created_at, intake_stage, intake_note, intake_updated_at
+             FROM landing_lead ORDER BY id DESC'
+        );
+        $registrations = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT m.id, m.created_at, m.intake_stage, m.intake_note, m.intake_updated_at,
+                   m.status AS moderation, m.verdict, m.missing, m.red_flags, m.control_proof,
+                   (SELECT bl.link_url FROM brand_link bl WHERE bl.brand_id = b.id
+                    AND bl.link_type = 'website' AND bl.status = 'active' ORDER BY bl.id LIMIT 1) AS website,
+                   b.id AS brand_id, b.title, b.slug, b.status AS brand_status,
+                   c.email, c.email_verified_at
+              FROM brand_moderation m
+              JOIN brand b ON b.id = m.brand_id
+              LEFT JOIN brand_user bu ON bu.id = (
+                  SELECT MIN(o.id) FROM brand_user o
+                  WHERE o.brand_id = m.brand_id AND o.role = 'owner' AND o.accepted_at IS NOT NULL
+              )
+              LEFT JOIN client c ON c.id = bu.user_id
+             WHERE m.source = 'self_register'
+        SQL);
+
+        // Один и тот же адрес может представлять несколько марок. Не склеиваем по одному названию или домену.
+        $byEmail = [];
+        foreach ($registrations as $index => $r) {
+            if ($r['email']) {
+                $byEmail[mb_strtolower($r['email'])][] = $index;
+            }
+        }
+        $rows = [];
+        foreach ($leads as $lead) {
+            $matches = $byEmail[mb_strtolower($lead['email'])] ?? [];
+            if ($lead['title']) {
+                $matches = array_values(array_filter($matches, static fn (int $i): bool =>
+                    mb_strtolower(trim($registrations[$i]['title'])) === mb_strtolower(trim($lead['title']))
+                ));
+            }
+            if (count($matches) === 1 && !isset($registrations[$matches[0]]['lead'])) {
+                $registrations[$matches[0]]['lead'] = $lead;
+            } else {
+                $rows[] = $lead + ['kind' => 'lead'];
+            }
+        }
+        foreach ($registrations as $r) {
+            $lead = $r['lead'] ?? null;
+            if ($lead && $lead['intake_updated_at'] > $r['intake_updated_at']) {
+                foreach (['intake_stage', 'intake_updated_at', 'intake_note'] as $field) {
+                    $r[$field] = $lead[$field];
+                }
+            }
+            $r['website'] ??= $lead['website'] ?? null;
+            $rows[] = $r + [
+                'kind' => 'registration',
+                'issues' => array_merge(
+                    ModerationLabels::missing(json_decode($r['missing'] ?? '[]', true)),
+                    ModerationLabels::flags(json_decode($r['red_flags'] ?? '[]', true)),
+                ),
+            ];
+        }
+
+        $consents = $this->db->fetchFirstColumn(<<<'SQL'
+            SELECT email FROM brand_marketing_consent WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL
+            UNION ALL
+            SELECT email FROM brand_report_request
+            WHERE email_verified_at IS NOT NULL AND marketing_consent IS NOT NULL AND unsubscribed_at IS NULL
+        SQL);
+        $subscribers = array_fill_keys(array_map('strtolower', $consents), true);
+        foreach ($rows as &$row) {
+            $row['subscribed'] = isset($subscribers[strtolower($row['email'] ?? '')]);
+            $row['next'] = $this->nextStep($row);
+        }
+        unset($row);
+        usort($rows, static fn (array $a, array $b) => $b['created_at'] <=> $a['created_at']);
+
+        return $rows;
+    }
+
+    private function nextStep(array $row): string
+    {
+        return match (true) {
+            $row['intake_stage'] === 'closed' => 'Обращение закрыто',
+            $row['intake_stage'] === 'waiting' => 'Дождаться ответа бренда',
+            $row['intake_stage'] === 'replied' && $row['kind'] === 'lead' => 'Проверить ответ и регистрацию',
+            $row['kind'] === 'lead' => 'Найти карточку и ответить заявителю',
+            $row['brand_status'] === 'active' => 'Проверить опубликованную карточку',
+            in_array($row['moderation'], ['rejected', 'archived'], true) => 'Проверить итоговое решение',
+            !$row['email_verified_at'] => 'Проверить подтверждение почты владельца',
+            $row['moderation'] === 'approved' => 'Проверить очередь публикации',
+            $row['moderation'] === 'queued' => 'Дождаться премодерации',
+            $row['moderation'] === 'changes_requested' => 'Проверить исправления бренда',
+            default => 'Принять решение по премодерации',
+        };
+    }
+
+    public function save(string $kind, int $id, string $stage, string $note): bool
+    {
+        $table = match ($kind) {
+            'lead' => 'landing_lead',
+            'registration' => 'brand_moderation',
+        };
+        $where = ['id' => $id];
+        if ($kind === 'registration') {
+            $where['source'] = 'self_register';
+        }
+        $updated = $this->db->update($table, [
+            'intake_stage' => $stage,
+            'intake_note' => $note !== '' ? $note : null,
+            'intake_updated_at' => date('Y-m-d H:i:s'),
+        ], $where);
+
+        // MySQL может вернуть ноль при повторном сохранении той же заметки в ту же секунду.
+        return $updated > 0 || (bool) $this->db->fetchOne(
+            "SELECT 1 FROM $table WHERE id = ?" . ($kind === 'registration' ? " AND source = 'self_register'" : ''),
+            [$id],
+        );
+    }
+}
