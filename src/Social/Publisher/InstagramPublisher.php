@@ -221,7 +221,7 @@ class InstagramPublisher implements SocialPublisherInterface
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
             $response = $this->httpClient->request('GET', self::API_BASE . "/{$creationId}", [
                 'query'   => [
-                    'fields'       => 'status_code',
+                    'fields'       => 'status_code,status',
                     'access_token' => $token,
                 ],
                 'timeout' => 30,
@@ -233,6 +233,11 @@ class InstagramPublisher implements SocialPublisherInterface
             $status = $data['status_code'] ?? null;
             if ($status === 'FINISHED') {
                 return;
+            }
+            if ($status === 'ERROR' || $status === 'EXPIRED') {
+                $detail = str_replace($token, '[redacted]', (string) ($data['status'] ?? ''));
+                $reason = $detail !== '' && $detail !== $status ? ' — ' . mb_substr($detail, 0, 400) : '';
+                throw new \RuntimeException("IG media контейнер {$creationId}: {$status}{$reason}");
             }
             if ($status !== 'IN_PROGRESS') {
                 throw new \RuntimeException('IG media поллинг вернул неожиданный статус: ' . json_encode($data, JSON_UNESCAPED_UNICODE));

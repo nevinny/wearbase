@@ -6,6 +6,7 @@ namespace App\Service\Social;
 
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Process\Process;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
  * Instagram Graph API требует публичный URL картинки (не файл-аплоуд). Наш MediaRenderer
@@ -28,6 +29,7 @@ class PublicMediaHost
     ];
 
     public function __construct(
+        private readonly HttpClientInterface $httpClient,
         #[Autowire('%kernel.project_dir%')]
         private readonly string $projectDir,
         #[Autowire('%env(default::IG_MEDIA_SSH_DEST)%')]
@@ -52,7 +54,7 @@ class PublicMediaHost
 
         $this->uploadToHost($jpegPath);
 
-        return rtrim((string) $this->publicBase, '/') . '/' . basename($jpegPath);
+        return $this->verifiedUrl($jpegPath, 'image/jpeg');
     }
 
     /**
@@ -66,7 +68,26 @@ class PublicMediaHost
 
         $this->uploadToHost($localAbsPath);
 
-        return rtrim((string) $this->publicBase, '/') . '/' . basename($localAbsPath);
+        return $this->verifiedUrl($localAbsPath, 'video/mp4');
+    }
+
+    // Успешный rsync не гарантирует, что веб-сервер раздаёт файл по этому адресу.
+    private function verifiedUrl(string $path, string $expectedType): string
+    {
+        $url = rtrim((string) $this->publicBase, '/') . '/' . basename($path);
+        $response = $this->httpClient->request('HEAD', $url, ['timeout' => 10, 'max_redirects' => 0]);
+        $status = $response->getStatusCode();
+        $headers = $response->getHeaders(false);
+        $type = strtolower(trim(explode(';', $headers['content-type'][0] ?? '')[0]));
+        $size = $headers['content-length'][0] ?? null;
+        if ($status !== 200 || $type !== $expectedType || ($size !== null && (int) $size !== filesize($path))) {
+            throw new \RuntimeException(sprintf(
+                'IG: после rsync проверьте раздачу %s — HTTP %d, Content-Type %s, Content-Length %s (ожидалось %s, %d байт).',
+                $url, $status, $type ?: '—', $size ?? '—', $expectedType, filesize($path),
+            ));
+        }
+
+        return $url;
     }
 
     private function assertConfigured(): void
