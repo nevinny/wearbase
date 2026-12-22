@@ -145,6 +145,21 @@ class InstagramPublisherTest extends TestCase
         self::assertSame('WEARBASE · Прямой бренд', $container['audio_name']);
     }
 
+    public function testReelsErrorIncludesContainerAndReasonWithoutPublishing(): void
+    {
+        $publisher = $this->publisher(['create-1' => 'reel1'], ['status_code' => 'ERROR', 'status' => 'Download failed ig-token']);
+        $post = $this->post()->setMediaType(SocialPost::MEDIA_REELS);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('reel1: ERROR — Download failed [redacted]');
+        try {
+            $publisher->publish($this->channel(), $post, [$this->tmpFile()]);
+        } finally {
+            self::assertCount(2, $this->requests);
+            self::assertStringContainsString('fields=status_code,status', urldecode($this->requests[1]['url']));
+        }
+    }
+
     public function testReelsCoverPassedWhenSet(): void
     {
         $publisher = $this->publisher(['create-1' => 'reel1']);
@@ -216,10 +231,10 @@ class InstagramPublisherTest extends TestCase
     }
 
     /** @param array<string, string> $containerIds create-N → возвращаемый id контейнера */
-    private function publisher(array $containerIds): InstagramPublisher
+    private function publisher(array $containerIds, array $poll = ['status_code' => 'FINISHED']): InstagramPublisher
     {
         $created = 0;
-        $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$created, $containerIds): MockResponse {
+        $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$created, $containerIds, $poll): MockResponse {
             $body = $this->decodeBody($options['body'] ?? null);
             $this->requests[] = ['method' => $method, 'url' => $url, 'body' => $body];
 
@@ -234,7 +249,7 @@ class InstagramPublisherTest extends TestCase
             }
 
             // поллинг статуса контейнера
-            return new MockResponse(json_encode(['status_code' => 'FINISHED']));
+            return new MockResponse(json_encode($poll));
         });
 
         $mediaHost = $this->createMock(PublicMediaHost::class);
