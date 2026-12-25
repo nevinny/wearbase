@@ -8,6 +8,9 @@ use App\Entity\Brand;
 use App\Entity\SocialChannel;
 use App\Entity\SocialPost;
 use App\Repository\SocialChannelRepository;
+use App\Repository\SocialPostRepository;
+use App\Service\Social\SocialPlanner;
+use App\Service\Social\ReelsSource;
 use App\Service\Social\BrandGalleryImages;
 use App\Service\Social\SocialRubrics;
 use Doctrine\ORM\EntityManagerInterface;
@@ -53,6 +56,9 @@ class SocialEnqueueBrandGalleryCommand extends Command
         private readonly SocialChannelRepository $channels,
         private readonly SocialRubrics $rubrics,
         private readonly BrandGalleryImages $gallery,
+        private readonly SocialPlanner $planner,
+        private readonly SocialPostRepository $posts,
+        private readonly ReelsSource $source,
     ) {
         parent::__construct();
     }
@@ -92,6 +98,28 @@ class SocialEnqueueBrandGalleryCommand extends Command
             return Command::FAILURE;
         }
 
+        $grants = [];
+        if ($withReels && $platform === SocialChannel::PLATFORM_IG && !$channel->isViaCastbase()
+            && $this->posts->reviewedReels($channel)) {
+            try {
+                $grants = $this->source->available();
+            } catch (\Throwable) {
+                $io->warning('Не удалось подтвердить разрешения. Саморегистрации пропущены.');
+            }
+        }
+
+        return $this->em->getConnection()->transactional(function () use ($channel, $dryRun, $io, $limit, $startIn, $perDay, $withReels, $grants) {
+            if (!$dryRun) {
+                $this->posts->lockCalendar($channel);
+            }
+
+            return $this->enqueue($channel, $dryRun, $io, $limit, $startIn, $perDay, $withReels, $grants);
+        });
+    }
+
+    private function enqueue(SocialChannel $channel, bool $dryRun, SymfonyStyle $io, int $limit, int $startIn,
+        int $perDay, bool $withReels, array $grants): int
+    {
         $alreadyQueued = $this->brandIdsAlreadyQueued($channel);
         $candidates = $this->eligibleBrands();
 
@@ -104,9 +132,37 @@ class SocialEnqueueBrandGalleryCommand extends Command
         $tz = new \DateTimeZone('Europe/Moscow');
         $today = new \DateTimeImmutable('today', $tz);
 
+        $start = $today->modify("+$startIn days");
+        $calendar = $this->planner->galleryCalendar($channel, $start);
+        $priority = [];
+        foreach ($grants ? $this->posts->reviewedReels($channel) : [] as $draft) {
+            $brandId = $draft->getBrand()->getId();
+            if (isset($priority[$brandId]) || !$this->source->allowed($draft, $grants)) {
+                continue;
+            }
+            try {
+                if ($this->source->digest($draft) !== $draft->getReelsReview()['digest']) {
+                    continue;
+                }
+            } catch (\RuntimeException) {
+                continue;
+            }
+            [, $at] = $this->planner->reserveGallerySlot($calendar, $start, $perDay, true, true);
+            $io->text(sprintf('%sСаморегистрация #%d — %s', $dryRun ? '[dry-run] ' : '', $draft->getId(), $at->format('d.m.Y H:i')));
+            if (!$dryRun) {
+                $draft->setScheduledAt(\DateTime::createFromImmutable($at))->setStatus(SocialPost::STATUS_SCHEDULED);
+            }
+            $priority[$brandId] = true;
+            if ($limit && count($priority) >= $limit) {
+                break;
+            }
+        }
         $queued = [];
         $skippedNoFiles = 0;
         foreach ($candidates as $brand) {
+            if ($limit && count($queued) + count($priority) >= $limit) {
+                break;
+            }
             if (isset($alreadyQueued[$brand->getId()])) {
                 continue;
             }
@@ -118,8 +174,7 @@ class SocialEnqueueBrandGalleryCommand extends Command
                 continue;
             }
 
-            $slot = count($queued);
-            $day = $today->modify('+' . ($startIn + intdiv($slot, $perDay)) . ' day');
+            [$carouselAt, $reelAt] = $this->planner->reserveGallerySlot($calendar, $start, $perDay, false, $withReels);
             $variant = self::FIXED_VARIANT;
 
             $carousel = (new SocialPost())
@@ -128,7 +183,7 @@ class SocialEnqueueBrandGalleryCommand extends Command
                 ->setRubric(self::RUBRIC)
                 ->setMediaType(SocialPost::MEDIA_CAROUSEL)
                 ->setVariant($variant)
-                ->setScheduledAt(\DateTime::createFromInterface($day->setTime($def['hour'] + ($slot % $perDay), 0)))
+                ->setScheduledAt(\DateTime::createFromInterface($carouselAt))
                 ->setStatus(SocialPost::STATUS_PLANNED);
 
             if (!$dryRun) {
@@ -136,14 +191,13 @@ class SocialEnqueueBrandGalleryCommand extends Command
             }
 
             if ($withReels) {
-                $reelsDef = $this->rubrics->get(self::RUBRIC_REELS);
                 $reels = (new SocialPost())
                     ->setChannel($channel)
                     ->setBrand($brand)
                     ->setRubric(self::RUBRIC_REELS)
                     ->setMediaType(SocialPost::MEDIA_REELS)
                     ->setVariant($variant)
-                    ->setScheduledAt(\DateTime::createFromInterface($day->setTime(self::reelsHour($reelsDef ?? [], $slot % $perDay), 0)))
+                    ->setScheduledAt(\DateTime::createFromInterface($reelAt))
                     ->setStatus(SocialPost::STATUS_PLANNED);
 
                 if (!$dryRun) {
@@ -153,16 +207,15 @@ class SocialEnqueueBrandGalleryCommand extends Command
 
             $queued[] = [$brand, count($slides), $carousel->getScheduledAt(), $variant];
 
-            if ($limit > 0 && count($queued) >= $limit) {
-                break;
-            }
         }
 
         if (!$dryRun) {
             $this->em->flush();
         }
 
-        $this->report($io, $queued, $skippedNoFiles, $dryRun, $withReels);
+        if (!$priority || $queued) {
+            $this->report($io, $queued, $skippedNoFiles, $dryRun, $withReels);
+        }
 
         return Command::SUCCESS;
     }
@@ -184,6 +237,7 @@ class SocialEnqueueBrandGalleryCommand extends Command
             ->from(Brand::class, 'b')
             ->join('b.images', 'i')
             ->where('b.status = :active')
+            ->andWhere('b.mirrorProdId IS NULL')
             ->andWhere('i.status = :active')
             // Скобки обязательны: без них OR разорвёт цепочку AND (гейты перестанут работать).
             ->andWhere('(b.nicheStatus IS NULL OR b.nicheStatus != :off)')

@@ -354,6 +354,43 @@ class SocialPostRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
+    public function lockCalendar(SocialChannel $channel): void
+    {
+        $db = $this->getEntityManager()->getConnection();
+        if ($db->getDatabasePlatform() instanceof \Doctrine\DBAL\Platforms\SQLitePlatform) {
+            $db->executeStatement('UPDATE social_channel SET id=id WHERE id=?', [$channel->getId()]);
+        } else {
+            $db->fetchOne('SELECT id FROM social_channel WHERE id=? FOR UPDATE', [$channel->getId()]);
+        }
+    }
+
+    public function calendar(SocialChannel $channel, \DateTimeImmutable $from): array
+    {
+        return $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT scheduled_at, published_at, media_type, rubric, reels_consent_id FROM social_post
+             WHERE channel_id=? AND (scheduled_at>=? OR published_at>=?)',
+            [$channel->getId(), $from->format('Y-m-d H:i:s'), $from->format('Y-m-d H:i:s')],
+        );
+    }
+
+    public function reviewedReels(SocialChannel $channel): array
+    {
+        $ids = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            "SELECT p.id FROM social_post p JOIN brand b ON b.id=p.brand_id
+             WHERE p.channel_id=? AND p.rubric='brand_reels' AND p.status='qa_ok'
+               AND p.reels_consent_id IS NOT NULL AND p.reels_review IS NOT NULL AND p.scheduled_at IS NULL
+               AND p.external_id IS NULL AND p.publish_attempts=0 AND p.published_at IS NULL
+               AND b.status='active' AND b.merged_into_id IS NULL AND b.closed_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM social_post x WHERE x.channel_id=p.channel_id AND x.brand_id=p.brand_id
+                 AND x.rubric=p.rubric AND x.id<>p.id AND (x.scheduled_at IS NOT NULL OR x.external_id IS NOT NULL
+                    OR x.publish_attempts>0 OR x.status IN ('published','done','publish_failed','publishing','handed_off')))
+             ORDER BY p.id",
+            [$channel->getId()],
+        );
+
+        return $ids ? $this->findBy(['id' => $ids], ['id' => 'ASC']) : [];
+    }
+
     /** Уже есть пост этой рубрики на этот день у канала? (дедуп при планировании). */
     public function existsForSlot(SocialChannel $channel, string $rubric, \DateTimeInterface $dayStart): bool
     {

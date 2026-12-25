@@ -82,7 +82,7 @@ final class SocialRubrics
         // формата. Ставится той же командой enqueue-brand-gallery.
         // hours — слоты дня для --per-day: разнесены, а не подряд (13 и 18; гардеробные рилсы — в 21).
         'brand_reels' => [
-            'day' => 0, 'hour' => 13, 'hours' => [13, 18], 'source' => self::SOURCE_FOUNDER_STORY, 'needsBrand' => true,
+            'day' => 0, 'hour' => 13, 'hours' => [13, 18], 'gap_hours' => 3, 'self_per_day' => 1, 'source' => self::SOURCE_FOUNDER_STORY, 'needsBrand' => true,
             'media' => SocialPost::MEDIA_REELS, 'auto' => true,
             'hashtags' => ['#ПрямойБренд', '#российскиебренды', '#сделановроссии'],
         ],
