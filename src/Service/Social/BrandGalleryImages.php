@@ -97,6 +97,16 @@ class BrandGalleryImages
         return array_slice(array_column($ordered, 'path'), 0, $max);
     }
 
+    public function selected(ReelsSource $source, array $item): array
+    {
+        $count = count($item['materials']);
+        if ($count < self::MIN_SLIDES || $count > self::MAX_SLIDES) {
+            throw new \DomainException('Проверьте число разрешённых кадров.');
+        }
+
+        return $source->materialize($item);
+    }
+
     private function groupRank(?string $frameKind): int
     {
         return match ($frameKind) {

@@ -105,7 +105,7 @@ class GallerySlideRenderer
 
         // Счётчик «3/10» — приём списка: каждый непоказанный слайд даёт причину остаться.
         // Логотип тоже слайд, поэтому в total он входит, а нумерация зависит от ветки A/B.
-        $total = count($sources) + 1;
+        $total = count($sources) + ($post->getReelsConsentId() ? 0 : 1);
         $photoShift = $logoFirst ? 1 : 0;
         foreach ($sources as $i => $source) {
             $name = sprintf('p%d-%02d.jpg', $postId, $i + 1);
@@ -122,7 +122,7 @@ class GallerySlideRenderer
         }
 
         $brand = $post->getBrand();
-        if ($brand !== null) {
+        if ($brand !== null && !$post->getReelsConsentId()) {
             $logoName = 'p' . $postId . self::LOGO_SUFFIX;
             // Слайд логотипа всегда оказывается либо первым (там хук), либо последним (там CTA),
             // то есть при наличии сценария на нём заведомо будет надпись. Плашка поверх обычной

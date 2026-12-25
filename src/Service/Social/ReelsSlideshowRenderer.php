@@ -145,7 +145,7 @@ class ReelsSlideshowRenderer
             return null;
         }
 
-        $this->runFfmpeg($plan['slides'], $plan['duration'], $outAbs, (int) $post->getId());
+        $this->runFfmpeg($plan['slides'], $plan['duration'], $outAbs, (int) $post->getId(), $post->getReelsConsentId() === null);
 
         return is_file($outAbs) ? $this->publicDir() . '/' . $name : null;
     }
@@ -315,7 +315,7 @@ class ReelsSlideshowRenderer
      *
      * @param list<array{file: string, overlay: ?string, seconds: float}> $slides
      */
-    private function runFfmpeg(array $slides, float $duration, string $outAbs, int $postId): void
+    private function runFfmpeg(array $slides, float $duration, string $outAbs, int $postId, bool $useTrack): void
     {
         $inputs = [];
         $filterParts = [];
@@ -395,7 +395,7 @@ class ReelsSlideshowRenderer
 
         // Реальный трек зациклен на всю длину клипа (-stream_loop -1), -shortest потом обрежет
         // его до длины видео. Пустая библиотека/её отсутствие → тишина, как раньше.
-        $track = $this->selectTrack($postId);
+        $track = $useTrack ? $this->selectTrack($postId) : null;
         $audioInput = $track !== null
             ? ['-stream_loop', '-1', '-i', $track]
             : ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100'];

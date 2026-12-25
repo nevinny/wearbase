@@ -16,6 +16,7 @@ use Nevinny\AdminCoreBundle\Entity\Trait\Created;
  */
 #[ORM\Entity(repositoryClass: SocialPostRepository::class)]
 #[ORM\Table(name: 'social_post')]
+#[ORM\UniqueConstraint(name: 'uniq_channel_consent', columns: ['channel_id', 'reels_consent_id'])]
 #[ORM\Index(name: 'idx_sp_status', columns: ['status'])]
 #[ORM\Index(name: 'idx_sp_sched', columns: ['status', 'scheduled_at'])]
 #[ORM\Index(name: 'idx_sp_channel', columns: ['channel_id'])]
@@ -215,6 +216,32 @@ class SocialPost
         return $this;
     }
 
+    #[ORM\Column(nullable: true)]
+    private ?int $reelsConsentId = null;
+
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $reelsReview = null;
+
+    public function getReelsConsentId(): ?int { return $this->reelsConsentId; }
+    public function getReelsReview(): ?array { return $this->reelsReview; }
+
+    public function requestReview(int $consentId): void
+    {
+        $this->reelsConsentId = $consentId;
+        $this->scheduledAt = null;
+        $this->status = self::STATUS_HELD;
+    }
+
+    public function approveReel(string $editor, string $digest): void
+    {
+        if (!$this->reelsConsentId || $this->status !== self::STATUS_GENERATED || !$this->coverPath || !$this->mediaPath
+            || !trim((string) $this->caption) || !trim($editor) || !$digest) {
+            throw new \DomainException('Для согласования нужен готовый черновик.');
+        }
+        $this->reelsReview = ['editor' => $editor, 'at' => date(DATE_ATOM), 'digest' => $digest];
+        $this->status = self::STATUS_QA_OK;
+    }
+
     public function getStatus(): string
     {
         return $this->status;
@@ -222,6 +249,9 @@ class SocialPost
 
     public function setStatus(string $status): self
     {
+        if ($this->reelsConsentId && !$this->reelsReview && in_array($status, [self::STATUS_QA_OK, self::STATUS_SCHEDULED, self::STATUS_PUBLISHING], true)) {
+            throw new \DomainException('Не пройдена редакторская проверка Reels.');
+        }
         $this->status = $status;
         return $this;
     }

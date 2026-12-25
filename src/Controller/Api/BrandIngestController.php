@@ -579,6 +579,30 @@ class BrandIngestController extends AbstractController
         ]);
     }
 
+    #[Route('/brands/reels', name: 'api_brand_reels', methods: ['GET'])]
+    public function reels(Request $request, EntityManagerInterface $em, RateLimiterFactory $agentApiLimiter,
+        \App\Service\Social\ReelsPermissions $permissions): JsonResponse
+    {
+        if (($deny = $this->authorize($request, $agentApiLimiter, checkSignature: false)) !== null) {
+            return $deny;
+        }
+        $items = [];
+        $ids = $em->getConnection()->fetchFirstColumn(
+            "SELECT DISTINCT c.brand_id FROM reels_consent c JOIN brand_moderation m ON m.brand_id=c.brand_id
+             WHERE m.source='self_register' AND m.is_test=0 AND m.status='approved'"
+        );
+        foreach ($ids as $id) {
+            $brand = $em->find(Brand::class, $id);
+            if (!$brand?->isPublished() || $brand->isMerged() || $brand->getClosedAt() || !($grant = $permissions->current($brand))) {
+                continue;
+            }
+            $items[] = ['prod_id' => $brand->getId(), 'slug' => $brand->getSlug(), 'title' => $brand->getTitle(),
+                'consent_id' => $grant->getId(), 'materials' => $grant->materials];
+        }
+
+        return $this->json(['items' => $items], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     /**
      * ID/slug брендов, опубликованных дрипом (app:brand:publish-tick) за последние N часов —
      * dev не видит, что реально вывел дрип на проде (публикация происходит только тут).
