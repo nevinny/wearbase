@@ -31,10 +31,15 @@ final readonly class ReelsSource
 
     public function allowed(SocialPost $post, ?array $items = null): bool
     {
+        $brand = $post->getBrand();
+        if (!$brand?->getMirrorProdId() || !$post->getReelsConsentId()) {
+            return false;
+        }
         foreach ($items ?? $this->available() as $item) {
-            if ($item['prod_id'] === $post->getBrand()?->getMirrorProdId()
+            if ($item['prod_id'] === $brand->getMirrorProdId()
                 && $item['consent_id'] === $post->getReelsConsentId()
-                && $item['title'] === $post->getBrand()->getTitle() && $item['slug'] === $post->getBrand()->getSlug()) {
+                && $item['slug'] === $brand->getSlug()
+                && $brand->matchesTitleIgnoringCase($item['title'])) {
                 return true;
             }
         }

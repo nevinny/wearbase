@@ -49,7 +49,7 @@ final readonly class SelfRegistrationMirror
                 $this->em->persist((new BrandRagPipeline())->setBrand($brand));
             }
             $brand->setSlug($slug)->setPublishPending(false);
-            if (mb_strtolower((string) $brand->getTitle()) !== mb_strtolower($item['title'])) {
+            if (!$brand->matchesTitleIgnoringCase($item['title'])) {
                 $brand->setTitle($item['title']);
             }
             foreach (['city', 'description', 'anons', 'founding_year'] as $field) {

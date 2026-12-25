@@ -17,6 +17,19 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 final class SocialReelsReviewTest extends KernelTestCase
 {
+    public function testConsentAllowsOnlyCaseChangesInLinkedTitle(): void
+    {
+        $source = new ReelsSource(new MockHttpClient(), 'https://test.invalid', 'test', __DIR__);
+        $brand = (new Brand())->setMirrorProdId(42)->setTitle('Ателье')->setSlug('atelier');
+        $post = (new SocialPost())->setBrand($brand);
+        $post->requestReview(7);
+        $grant = ['prod_id' => 42, 'consent_id' => 7, 'slug' => 'atelier', 'title' => 'АТЕЛЬЕ'];
+        self::assertTrue($source->allowed($post, [$grant]));
+        foreach (['prod_id' => 43, 'consent_id' => 8, 'slug' => 'other', 'title' => 'Ателье 2'] as $key => $value) {
+            self::assertFalse($source->allowed($post, [[$key => $value] + $grant]));
+        }
+    }
+
     public function testNoSchedulingBeforeReview(): void
     {
         $post = new SocialPost();
@@ -56,7 +69,7 @@ final class SocialReelsReviewTest extends KernelTestCase
             $files[$uri] = $data;
             $materials['product:'.$index.':'.hash('sha256', $data)] = $uri;
         }
-        $item = ['prod_id'=>556, 'slug'=>'atelier-demo', 'title'=>'Ателье', 'consent_id'=>11, 'materials'=>$materials];
+        $item = ['prod_id'=>556, 'slug'=>'atelier-demo', 'title'=>'АТЕЛЬЕ', 'consent_id'=>11, 'materials'=>$materials];
         $http = new MockHttpClient(static function ($method, $url) use ($files, $item) {
             $uri = parse_url($url, PHP_URL_PATH);
 

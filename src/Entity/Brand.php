@@ -294,6 +294,11 @@ class Brand
         return $this->title;
     }
 
+    public function matchesTitleIgnoringCase(string $title): bool
+    {
+        return $title !== '' && $this->title !== null && mb_strtolower($this->title) === mb_strtolower($title);
+    }
+
     public function setTitle(?string $title): static
     {
         $this->title = $title;
