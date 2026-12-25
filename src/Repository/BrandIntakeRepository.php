@@ -37,6 +37,7 @@ final readonly class BrandIntakeRepository
         $rows = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT m.id, b.id AS original_id, b.title, b.status AS original_status,
                    b.slug AS original_slug, b.merged_into_id, b.publish_pending, m.status AS moderation,
+                   b.updated_at AS brand_version, m.updated_at AS moderation_version,
                    m.verdict, m.analyze_attempts, m.intake_stage, m.admin_note
             FROM brand_moderation m JOIN brand b ON b.id = m.brand_id
             WHERE m.source = 'self_register' ORDER BY m.id
@@ -95,7 +96,9 @@ final readonly class BrandIntakeRepository
             $row['promotion_blockers'] = ModerationPolicy::promotionBlockers($brand->isPublished(), $row['usable_slides'], false);
             $row['proposals'] = array_keys(array_filter([
                 'review_publication' => $brand->isPublished() && $row['catalog_blockers'] !== [],
-                'clear_duplicate_pending' => $row['outcome'] === 'transferred' && $row['publish_pending'],
+                'clear_duplicate_pending' => $row['outcome'] === 'transferred' && $row['publish_pending']
+                    && $row['original_status'] === 'deleted' && $row['merged_into_id'] === $row['target_id']
+                    && $row['authority'] !== null,
                 'reconcile_trial' => $row['subscription_status'] === 'trial' && $row['trial_ends_at'] !== null
                     && new \DateTimeImmutable($row['trial_ends_at']) <= new \DateTimeImmutable(),
             ]));
@@ -104,6 +107,43 @@ final readonly class BrandIntakeRepository
         unset($row);
 
         return $rows;
+    }
+
+    /** Снимок отдельного dry-run служит журналом прежних значений. Другие предложения остаются ручными. */
+    public function clearDuplicatePending(array $snapshot): array
+    {
+        return $this->db->transactional(function (Connection $db) use ($snapshot): array {
+            $changed = [];
+            $before = array_column($snapshot, null, 'id');
+            foreach ($this->audit() as $row) {
+                if (!in_array('clear_duplicate_pending', $row['proposals'], true)) {
+                    continue;
+                }
+                $old = $before[$row['id']] ?? null;
+                ksort($row);
+                if (!$old) {
+                    continue;
+                }
+                ksort($old);
+                if ($old !== $row) {
+                    continue;
+                }
+                $count = $db->executeStatement(<<<'SQL'
+                    UPDATE brand SET publish_pending=0
+                    WHERE id=? AND updated_at=? AND status='deleted' AND merged_into_id=? AND publish_pending=1
+                      AND EXISTS (SELECT 1 FROM brand_moderation m
+                                  WHERE m.brand_id=? AND m.source='self_register' AND m.updated_at=?)
+                      AND NOT EXISTS (SELECT 1 FROM product p WHERE p.brand_id=?)
+                      AND NOT EXISTS (SELECT 1 FROM brand_user u WHERE u.brand_id=?)
+                SQL, [$row['original_id'], $row['brand_version'], $row['target_id'], $row['original_id'],
+                    $row['moderation_version'], $row['original_id'], $row['original_id']]);
+                if ($count === 1) {
+                    $changed[] = $row['original_id'];
+                }
+            }
+
+            return $changed;
+        });
     }
 
     // Исторические переносы без merged_into_id. Нужны явная ссылка на claim,

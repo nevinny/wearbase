@@ -64,7 +64,8 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
                     $em->persist($claim);
                     $em->flush();
                     if ($transfer === 'merge') {
-                        $brand->setMergedInto($target);
+                        $brand->setMergedInto($target)->setPublishPending(true);
+                        $claim->setVerifiedVia('admin')->setReviewedAt(new \DateTimeImmutable());
                     } else {
                         $mod->setAdminNote('Перенос по claim ' . $claim->getId());
                     }
@@ -106,6 +107,31 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
             self::assertSame(['authority', 'price', 'seller'], $rows[11]['sales_blockers']);
             self::assertContains('links', $rows[11]['catalog_blockers']);
             self::assertStringNotContainsString('@example.org', $tester->getDisplay());
+            $repair = new CommandTester((new Application(self::$kernel))->find('app:brand:intake-repair'));
+            $repair->execute([]);
+            $preview = $repair->getDisplay();
+            self::assertSame($changes, $em->getConnection()->fetchOne('SELECT total_changes()'));
+            $old = json_decode($preview, true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame($rows[6]['original_id'], $old['original_id']);
+            $file = tempnam(sys_get_temp_dir(), 'intake');
+            try {
+                $db = $em->getConnection();
+                $apply = ['--apply-from' => $file];
+                file_put_contents($file, $preview);
+                $db->update('brand', ['title' => 'Owner edit'], ['id' => $old['original_id']]);
+                $repair->execute($apply);
+                self::assertSame('{"changed":[]}', trim($repair->getDisplay()));
+                self::assertSame('Owner edit', $db->fetchOne('SELECT title FROM brand WHERE id=?', [$old['original_id']]));
+                $repair->execute([]);
+                file_put_contents($file, $repair->getDisplay());
+                $repair->execute($apply);
+                self::assertSame([$old['original_id']], json_decode($repair->getDisplay(), true)['changed']);
+                $repair->execute($apply);
+                self::assertSame('{"changed":[]}', trim($repair->getDisplay()));
+                self::assertSame(0, $db->fetchOne('SELECT publish_pending FROM brand WHERE id=?', [$old['original_id']]));
+            } finally {
+                unlink($file);
+            }
         } finally {
             $em->rollback();
         }
