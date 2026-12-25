@@ -54,6 +54,10 @@ final class SubscriptionExpireCommandTest extends KernelTestCase
             $before = $end->modify('-1 second');
             $trial = $repo->findActiveByBrand($brands['free'], $before);
             self::assertTrue($trial->isOnTrial($before));
+            $trial->setTrialEndsAt(null);
+            $em->flush();
+            self::assertTrue($repo->findActiveByBrand($brands['free'], $before)->isOnTrial($before));
+            self::assertEquals($end, $trial->getEffectiveEnd());
             self::assertFalse($trial->isActive($end));
             self::assertNull($repo->findActiveByBrand($brands['free'], $end));
             self::assertNull($repo->findActiveByBrand($brands['paid'], $end));

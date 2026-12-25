@@ -128,9 +128,15 @@ class Subscription
     {
         $now ??= new \DateTimeImmutable();
 
-        return $this->currentPeriodStart <= $now && $now < $this->currentPeriodEnd
-            && ($this->status === self::STATUS_ACTIVE || ($this->status === self::STATUS_TRIAL
-                && $this->trialEndsAt !== null && $now < $this->trialEndsAt));
+        return in_array($this->status, [self::STATUS_TRIAL, self::STATUS_ACTIVE], true)
+            && $this->currentPeriodStart <= $now && $now < $this->getEffectiveEnd();
+    }
+
+    public function getEffectiveEnd(): \DateTimeImmutable
+    {
+        // У старых пробных подписок есть только дата окончания периода.
+        return $this->status === self::STATUS_TRIAL && $this->trialEndsAt !== null
+            ? min($this->currentPeriodEnd, $this->trialEndsAt) : $this->currentPeriodEnd;
     }
 
     public function isOnTrial(?\DateTimeImmutable $now = null): bool
