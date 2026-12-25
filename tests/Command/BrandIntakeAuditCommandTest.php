@@ -201,6 +201,14 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
             self::assertSame(['authority', 'price', 'seller'], $rows[11]['sales_blockers']);
             self::assertContains('links', $rows[11]['catalog_blockers']);
             self::assertStringNotContainsString('@example.org', $tester->getDisplay());
+            self::assertSame(1, $tester->execute(['--quality' => true]));
+            $quality = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(count($rows), $quality['checked']);
+            self::assertSame(['unsafe_pending' => 1], $quality['errors']);
+            self::assertGreaterThan(0, $quality['warnings']['review_publication']);
+            self::assertSame(['checked', 'errors', 'warnings'], array_keys($quality));
+            self::assertStringNotContainsString('@', $tester->getDisplay());
+            self::assertSame(2, $tester->execute(['--quality' => true, '--weekly' => true]));
             $repair = new CommandTester((new Application(self::$kernel))->find('app:brand:intake-repair'));
             $repair->execute([]);
             $preview = $repair->getDisplay();
@@ -223,6 +231,16 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
                 $repair->execute($apply);
                 self::assertSame('{"changed":[]}', trim($repair->getDisplay()));
                 self::assertSame(0, $db->fetchOne('SELECT publish_pending FROM brand WHERE id=?', [$old['original_id']]));
+                $changes = $db->fetchOne('SELECT total_changes()');
+                self::assertSame(0, $tester->execute(['--quality' => true]));
+                self::assertSame($changes, $db->fetchOne('SELECT total_changes()'));
+                $db->update('brand', ['publish_pending' => 1], ['id' => $rows[0]['original_id']]);
+                self::assertSame(1, $tester->execute(['--quality' => true]));
+                $db->update('brand_moderation', ['is_test' => 1], ['id' => $rows[0]['id']]);
+                self::assertSame(0, $tester->execute(['--quality' => true]));
+                $db->delete('brand_user', ['brand_id' => $rows[1]['target_id']]);
+                self::assertSame(1, $tester->execute(['--quality' => true]));
+                self::assertStringContainsString('"check_owners":1', $tester->getDisplay());
             } finally {
                 unlink($file);
             }

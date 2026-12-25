@@ -23,13 +23,26 @@ final class BrandIntakeAuditCommand extends Command
     protected function configure(): void
     {
         $this->addOption('weekly', null, InputOption::VALUE_NONE, 'Семь суток с момента регистрации, по неделям')
+            ->addOption('quality', null, InputOption::VALUE_NONE, 'Сводка без контактов, код 1 при нарушении целостности')
             ->addOption('first-complete', null, InputOption::VALUE_NONE, 'Первая наблюдаемая неделя после завершения всех семидневных окон');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $first = $input->getOption('first-complete');
-        $rows = $first || $input->getOption('weekly') ? $this->intake->weekly($this->clock->now()) : $this->intake->audit();
+        $weekly = $input->getOption('weekly');
+        if ($input->getOption('quality')) {
+            if ($weekly || $first) {
+                $output->writeln('Для проверки качества используйте --quality отдельно.');
+
+                return self::INVALID;
+            }
+            $quality = $this->intake->quality();
+            $output->writeln(json_encode($quality, JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
+
+            return $quality['errors'] ? self::FAILURE : self::SUCCESS;
+        }
+        $rows = $first || $weekly ? $this->intake->weekly($this->clock->now()) : $this->intake->audit();
         if ($first) {
             $rows = [$this->firstComplete($rows)];
         }
