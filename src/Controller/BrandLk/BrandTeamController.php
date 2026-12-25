@@ -23,6 +23,7 @@ class BrandTeamController extends BrandDashboardController
         $members = $brandUserRepo->findBy(['brand' => $brand], ['createdAt' => 'ASC']);
 
         return $this->render('brand_lk/team/index.html.twig', [
+            'can_manage' => $this->canManageBrand($brand),
             'brand'   => $brand,
             'members' => $members,
         ]);
@@ -35,7 +36,7 @@ class BrandTeamController extends BrandDashboardController
         BrandUserRepository $brandUserRepo,
         EmailNotifier $emailNotifier,
     ): Response {
-        $brand = $this->getActiveBrand();
+        $brand = $this->getActiveBrand(requireOwner: true);
 
         if (!$this->isCsrfTokenValid('invite_team', $request->request->get('_token'))) {
             $this->addFlash('error', 'Недействительный токен');
@@ -44,14 +45,6 @@ class BrandTeamController extends BrandDashboardController
 
         /** @var \App\Entity\User $currentUser */
         $currentUser = $this->getUser();
-
-        // Only owners can invite
-        $myBrandUser = $brandUserRepo->findOneBy(['brand' => $brand, 'user' => $currentUser]);
-
-        if (!$myBrandUser || $myBrandUser->getRole() !== BrandUser::ROLE_OWNER) {
-            $this->addFlash('error', 'Только владелец может приглашать участников');
-            return $this->redirectToRoute('brand_team');
-        }
 
         $email = trim((string) $request->request->get('email'));
         if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -101,9 +94,9 @@ class BrandTeamController extends BrandDashboardController
     }
 
     #[Route('/member/{id}/remove', name: '_member_remove', methods: ['POST'])]
-    public function removeMember(Request $request, BrandUser $member, EntityManagerInterface $em, BrandUserRepository $brandUserRepo): Response
+    public function removeMember(Request $request, BrandUser $member, EntityManagerInterface $em): Response
     {
-        $brand = $this->getActiveBrand();
+        $brand = $this->getActiveBrand(requireOwner: true);
 
         if (!$this->isCsrfTokenValid('remove_member', $request->request->get('_token'))) {
             $this->addFlash('error', 'Недействительный токен');
@@ -123,13 +116,6 @@ class BrandTeamController extends BrandDashboardController
 
         if ($member->getRole() === BrandUser::ROLE_OWNER) {
             $this->addFlash('error', 'Нельзя удалить владельца');
-            return $this->redirectToRoute('brand_team');
-        }
-
-        // Только owner может удалять
-        $myBrandUser = $brandUserRepo->findOneBy(['brand' => $brand, 'user' => $currentUser]);
-        if (!$myBrandUser || $myBrandUser->getRole() !== BrandUser::ROLE_OWNER) {
-            $this->addFlash('error', 'Только владелец может удалять участников');
             return $this->redirectToRoute('brand_team');
         }
 

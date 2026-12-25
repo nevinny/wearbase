@@ -40,6 +40,7 @@ class BrandPaymentController extends BrandDashboardController
         $brand = $this->getActiveBrand();
 
         return $this->render('brand_lk/payments/index.html.twig', [
+            'can_manage' => $this->canManageBrand($brand),
             'brand'               => $brand,
             'legal_entities'      => $legalEntities->findVisibleForBrand($brand),
             'cipher_ready'        => $cipher->isConfigured(),
@@ -51,7 +52,7 @@ class BrandPaymentController extends BrandDashboardController
     #[Route('/legal-entity/{id}/edit', name: 'le_edit')]
     public function legalEntity(?int $id, Request $request, EntityManagerInterface $em): Response
     {
-        $brand = $this->getActiveBrand();
+        $brand = $this->getActiveBrand(requireOwner: true);
 
         if ($id !== null) {
             $entity = $this->ownedLegalEntity($id, $em);
@@ -80,6 +81,7 @@ class BrandPaymentController extends BrandDashboardController
     #[Route('/legal-entity/{id}/delete', name: 'le_delete', methods: ['POST'])]
     public function deleteLegalEntity(int $id, Request $request, EntityManagerInterface $em): Response
     {
+        $this->getActiveBrand(requireOwner: true);
         $entity = $this->ownedLegalEntity($id, $em);
         if ($this->isCsrfTokenValid('le_delete_' . $id, (string) $request->request->get('_token'))) {
             // Soft-delete: помечаем юр.лицо и его счета удалёнными (снимки в Order сохраняют FK).
@@ -106,7 +108,7 @@ class BrandPaymentController extends BrandDashboardController
         EntityManagerInterface $em,
         SecretCipher $cipher,
     ): Response {
-        $brand = $this->getActiveBrand();
+        $brand = $this->getActiveBrand(requireOwner: true);
 
         if ($id !== null) {
             $account = $em->getRepository(SellerPaymentAccount::class)->find($id);
@@ -169,7 +171,7 @@ class BrandPaymentController extends BrandDashboardController
     #[Route('/account/{id}/delete', name: 'acc_delete', methods: ['POST'])]
     public function deleteAccount(int $id, Request $request, EntityManagerInterface $em): Response
     {
-        $brand = $this->getActiveBrand();
+        $brand = $this->getActiveBrand(requireOwner: true);
         $account = $em->getRepository(SellerPaymentAccount::class)->find($id);
         if ($account === null
             || $account->getLegalEntity()?->getBrand()?->getId() !== $brand->getId()

@@ -12,6 +12,7 @@ use App\Service\BrandSourceFinder;
 use App\Service\BraveSearchClient;
 use App\Service\Discovery\DiscoveredUrl;
 use App\Service\Moderation\ApplicationMatcher;
+use App\Service\Moderation\ModerationPolicy;
 use App\Service\NearDuplicateDetector;
 use App\Service\SearxClient;
 use App\Service\SearxUnavailableException;
@@ -92,7 +93,7 @@ class ModerateTickCommand extends Command
     // классификатора сюда НЕ попадают: почти любая внутренняя ссылка сайта классифицируется
     // как 'website' по умолчанию — это не сигнал соцсети, а сайт уже добавлен отдельно
     // (buildLinksPayload).
-    private const CANDIDATE_LINK_TYPES = ['instagram', 'vk', 'telegram', 'youtube', 'tiktok', 'marketplace'];
+    private const CANDIDATE_LINK_TYPES = [...ModerationPolicy::SOCIAL_TYPES, 'marketplace'];
     private const MAX_SOCIAL_LINKS = 6;
 
     public function __construct(
@@ -664,22 +665,16 @@ class ModerateTickCommand extends Command
     /** @return array{0:string[],1:string[]} [missing, red_flags] */
     private function checklist(array $item, array $newLinks = []): array
     {
-        $missing = [];
-        if (empty($item['logo'])) {
-            $missing[] = 'logo';
+        $official = !empty($item['has_official_link']);
+        foreach ($newLinks as $link) {
+            $official = $official || ModerationPolicy::officialLink($link['link_type'], $link['link_url']);
         }
+        $missing = ModerationPolicy::missingFields($item['logo'] ?? null, $item['description'] ?? null, $official);
         if (empty($item['has_priced_product'])) {
             $missing[] = 'price';
         }
         if (empty($item['founding_year'])) {
             $missing[] = 'founding_year';
-        }
-        if (trim((string) ($item['description'] ?? '')) === '') {
-            $missing[] = 'description';
-        }
-        $noLinks = $newLinks === [] && (int) ($item['link_count'] ?? 0) === 0;
-        if ($noLinks) {
-            $missing[] = 'links';
         }
 
         $flags = [];
@@ -689,7 +684,7 @@ class ModerateTickCommand extends Command
         if ((int) ($item['product_count'] ?? 0) > 0 && empty($item['has_priced_product'])) {
             $flags[] = 'product_without_price';
         }
-        if ($noLinks) {
+        if (!$official) {
             $flags[] = 'no_links';
         }
         if (trim((string) ($item['description'] ?? '')) === '' && trim((string) ($item['anons'] ?? '')) === '' && (int) ($item['product_count'] ?? 0) === 0) {
@@ -776,13 +771,8 @@ class ModerateTickCommand extends Command
         if ($nicheStatus === 'off' || in_array($originStatus, ['foreign', 'unknown'], true)) {
             return 'reject';
         }
-        // Рекомендация для модератора. Год основания справочный, контроль владельца проверяется отдельно.
-        if ($redFlags !== [] || $match['identity_match'] !== 'confirmed' || $nicheStatus !== 'in'
-            || $originStatus !== 'ru' || array_diff($missing, ['founding_year']) !== []) {
-            return 'request_changes';
-        }
-
-        return 'publish';
+        return ModerationPolicy::catalogBlockers($match['identity_match'], $nicheStatus, $originStatus, $missing, $redFlags)
+            ? 'request_changes' : 'publish';
     }
 
     /** @param string[] $missing @param string[] $redFlags */

@@ -45,6 +45,11 @@ class InviteAcceptController extends AbstractController
             return $this->redirectToRoute('account_dashboard');
         }
 
+        $sender = $brandUserRepo->findOneBy(['brand' => $invite->getBrand(), 'user' => $invite->getInvitedBy()]);
+        if (!$brandUserRepo->canManage($sender)) {
+            throw $this->createAccessDeniedException('Приглашение должен подтвердить владелец бренда.');
+        }
+
         // Check user isn't already a member
         $existing = $brandUserRepo->findOneBy(['brand' => $invite->getBrand(), 'user' => $user]);
         if ($existing) {

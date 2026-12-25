@@ -8,6 +8,7 @@ use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Repository\ProductRepository;
 use App\Service\Agent\BrandIngestService;
+use App\Service\Moderation\ModerationPolicy;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
@@ -661,8 +662,15 @@ class BrandIngestController extends AbstractController
                  WHERE " . ($id !== null ? 'b.id = ' . (int) $id : "bm.status = 'queued'")
             . ' ORDER BY bm.created_at ASC LIMIT ' . $limit;
 
+        $official = [];
+        // Одним запросом для страницы очереди. Общее число ссылок оставляем старым клиентам.
         $rows = $em->getConnection()->fetchAllAssociative($sql);
         $priced = $products->pricedCounts(array_column($rows, 'id'));
+        foreach ($em->getRepository(BrandLink::class)->findBy(['brand' => array_column($rows, 'id'), 'status' => Statuses::Active]) as $link) {
+            if (ModerationPolicy::officialLink($link->getLinkType(), $link->getLinkUrl())) {
+                $official[$link->getBrand()->getId()] = true;
+            }
+        }
 
         $items = array_map(static fn (array $r): array => [
             'brand_id'             => (int) $r['id'],
@@ -681,6 +689,7 @@ class BrandIngestController extends AbstractController
             'moderation_id'        => (int) $r['moderation_id'],
             'analyze_attempts'     => (int) $r['analyze_attempts'],
             'link_count'           => (int) $r['link_count'],
+            'has_official_link'    => isset($official[$r['id']]),
             'image_count'          => (int) $r['image_count'],
             'product_count'        => (int) $r['product_count'],
             'has_priced_product'   => isset($priced[$r['id']]),

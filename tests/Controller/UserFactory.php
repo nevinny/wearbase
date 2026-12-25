@@ -52,10 +52,11 @@ final class UserFactory
      *
      * @return array{0: User, 1: Brand}
      */
-    public static function brandOwnerWithBrand(ContainerInterface $c): array
+    public static function brandOwnerWithBrand(ContainerInterface $c, ?string $scope = null): array
     {
         $em   = $c->get('doctrine.orm.entity_manager');
-        $user = self::brandOwner($c);
+        $user = $scope === null ? self::brandOwner($c)
+            : self::withEmail($c, "harness-$scope@test.local", ['ROLE_BRAND_OWNER']);
 
         $existing = $em->getRepository(BrandUser::class)->findOneBy(['user' => $user]);
         if ($existing !== null) {
@@ -64,12 +65,13 @@ final class UserFactory
 
         $brand = (new Brand())
             ->setTitle('Test Brand')
-            ->setSlug('test-brand-lk');
+            ->setSlug($scope === null ? 'test-brand-lk' : "test-brand-$scope");
         $em->persist($brand);
 
         $link = (new BrandUser())
             ->setUser($user)
             ->setBrand($brand)
+            ->setAcceptedAt(new \DateTimeImmutable())
             ->setRole(BrandUser::ROLE_OWNER);
         $em->persist($link);
 

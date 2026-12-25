@@ -383,7 +383,7 @@ class ModerateTickCommandTest extends TestCase
         self::assertContains('links', $missing);
         self::assertContains('no_links', $flags);
         $args = [['identity_match' => 'confirmed'], [], 'in', 'ru'];
-        self::assertSame('request_changes', $this->invoke($command, 'decideVerdict', [...$args, ['price']]));
+        self::assertSame('publish', $this->invoke($command, 'decideVerdict', [...$args, ['price']]));
         self::assertSame('publish', $this->invoke($command, 'decideVerdict', [...$args, ['founding_year']]));
     }
 
@@ -395,6 +395,7 @@ class ModerateTickCommandTest extends TestCase
             'has_priced_product' => true,
             'founding_year'      => 2020,
             'description'        => 'Бренд одежды ручной работы',
+            'has_official_link'  => true,
             'link_count'         => 1,
         ];
 

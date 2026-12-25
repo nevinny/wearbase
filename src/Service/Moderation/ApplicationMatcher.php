@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service\Moderation;
 
+use App\Service\KnownHosts;
 use App\Service\Support\EmailDomain;
 
 /**
@@ -25,6 +26,17 @@ use App\Service\Support\EmailDomain;
 final class ApplicationMatcher
 {
     private const ADDRESS_JACCARD_THRESHOLD = 0.6;
+
+    public static function controlsDomain(?string $email, bool $verified, ?string $host): bool
+    {
+        if (!$verified || !$email || !$host || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+        $domain = preg_replace('/^www\./', '', strtolower($host));
+
+        return EmailDomain::ofEmail($email) === $domain
+            && !KnownHosts::matches($domain, array_merge(EmailDomain::FREE_EMAIL_PROVIDERS, KnownHosts::SOCIAL, KnownHosts::MARKETPLACES));
+    }
 
     /**
      * @param array{title?:?string,email?:?string,phone?:?string,address?:?string} $brand заявленные контакты бренда
@@ -93,8 +105,7 @@ final class ApplicationMatcher
             default => 'unconfirmed',
         };
 
-        $controlProof = ($ownerEmailVerified && $ownerEmail !== null && $ownerEmail !== '' && $officialDomain !== null
-            && EmailDomain::ofEmail($ownerEmail) === $officialDomain) ? 'confirmed' : 'unconfirmed';
+        $controlProof = self::controlsDomain($ownerEmail, $ownerEmailVerified, $officialDomain) ? 'confirmed' : 'unconfirmed';
 
         return ['identity_match' => $identityMatch, 'control_proof' => $controlProof, 'evidence' => $evidence];
     }

@@ -138,7 +138,8 @@ class BrandLkControllerTest extends AuthenticatedWebTestCase
         $this->skipIfNoDatabase();
 
         $client = static::createClient();
-        $this->loginAsBrandOwnerWithBrand($client);
+        [$owner] = UserFactory::brandOwnerWithBrand(self::getContainer(), 'team-owner');
+        $client->loginUser($owner);
         $client->request('GET', '/brand/team');
 
         $this->assertResponseIsSuccessful();

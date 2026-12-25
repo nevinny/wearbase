@@ -9,7 +9,9 @@ use App\Entity\BrandModeration;
 use App\Service\Agent\BrandUnpublisher;
 use App\Service\BrandActionSigner;
 use App\Service\Moderation\ModerationOwnerNotifier;
+use App\Service\Moderation\ModerationPolicy;
 use Doctrine\ORM\EntityManagerInterface;
+use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -64,11 +66,7 @@ class BrandModerationController extends AbstractController
         );
     }
 
-    /**
-     * Одобрить премодерацию: в очередь дрип-публикации (publish_pending=1 — сам бренд
-     * опубликует publish-tick по расписанию). origin_status='unknown' навсегда блокирует
-     * publish-tick (см. PublishTickCommand) — при approve считаем сомнение снятым.
-     */
+    /** Одобрение ставит новую карточку в очередь без изменения классификации. */
     private function doApprove(int $id, EntityManagerInterface $em, ModerationOwnerNotifier $ownerNotifier): Response
     {
         $brand = $em->find(Brand::class, $id);
@@ -76,10 +74,20 @@ class BrandModerationController extends AbstractController
             return $this->page("#{$id}", "Бренд #{$id} не найден.", false);
         }
 
-        $brand->setPublishPending(true);
-        if ($brand->getOriginStatus() === 'unknown') {
-            $brand->markOrigin('ru', 'auto: одобрено премодерацией самрега', new \DateTime());
+        $review = $em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+        if (!$review || $brand->isMerged() || $brand->getStatus() !== Statuses::New) {
+            return $this->page("#{$id}", 'Карточка больше не ожидает публикации.', false);
         }
+        if ($review->getStatus() === BrandModeration::STATUS_APPROVED) {
+            return $this->page("#{$id}", 'Решение уже принято.', true);
+        }
+        if ($review->getStatus() !== BrandModeration::STATUS_REVIEWED) {
+            return $this->page("#{$id}", 'Заявка не на рассмотрении.', false);
+        }
+        if ($review->getSource() === BrandModeration::SOURCE_SELF_REGISTER && ($missing = ModerationPolicy::forBrand($brand, $review))) {
+            return $this->page("#{$id}", 'Требуется проверка — ' . implode(', ', $missing), false);
+        }
+        $brand->setPublishPending(true);
         $this->decide($em, $brand, BrandModeration::STATUS_APPROVED, 'publish', null, $ownerNotifier);
 
         return $this->page('✅ Одобрено', sprintf('«%s» поставлен в очередь публикации.', $brand->getTitle()), true);

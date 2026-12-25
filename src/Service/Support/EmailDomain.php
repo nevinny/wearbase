@@ -11,6 +11,13 @@ namespace App\Service\Support;
  */
 final class EmailDomain
 {
+    /** Free-провайдеры — у мелких брендов норма, домен бренда с ними не сравниваем. */
+    public const FREE_EMAIL_PROVIDERS = [
+        'gmail.com', 'yandex.ru', 'ya.ru', 'yandex.com', 'mail.ru', 'bk.ru', 'list.ru',
+        'inbox.ru', 'internet.ru', 'rambler.ru', 'icloud.com', 'me.com', 'outlook.com',
+        'hotmail.com', 'proton.me', 'protonmail.com',
+    ];
+
     public static function ofEmail(string $email): string
     {
         $parts = explode('@', trim($email));

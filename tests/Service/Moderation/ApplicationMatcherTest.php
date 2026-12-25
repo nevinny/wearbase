@@ -58,6 +58,9 @@ class ApplicationMatcherTest extends TestCase
 
     public function testControlProofConfirmedWhenOwnerEmailMatchesSiteDomain(): void
     {
+        self::assertFalse(ApplicationMatcher::controlsDomain('owner@gmail.com', true, 'gmail.com'));
+        self::assertFalse(ApplicationMatcher::controlsDomain('owner@brand.test', true, 'other.test'));
+        self::assertTrue(ApplicationMatcher::controlsDomain('owner@brand.test', true, 'www.brand.test'));
         $brand = ['title' => 'Ah Silk', 'phone' => '+7 968 614 6174'];
         $pages = [['url' => 'https://ahsilk.ru/', 'html' => self::AHSILK_HTML]];
 

@@ -61,7 +61,7 @@ class BrandDashboardController extends AbstractController
      * Если менеджер управляет несколькими брендами — берём первый
      * (впоследствии можно добавить переключатель).
      */
-    protected function getActiveBrand(): \App\Entity\Brand
+    protected function getActiveBrand(bool $requireOwner = false): \App\Entity\Brand
     {
         /** @var \App\Entity\User $user */
         $user = $this->getUser();
@@ -71,8 +71,18 @@ class BrandDashboardController extends AbstractController
         if ($brandUser === null) {
             throw $this->createAccessDeniedException('Вы не привязаны ни к одному бренду.');
         }
+        if ($requireOwner && !$this->brandUserRepository->canManage($brandUser)) {
+            throw $this->createAccessDeniedException('Требуются подтверждённые полномочия владельца.');
+        }
 
         return $brandUser->getBrand();
+    }
+
+    protected function canManageBrand(\App\Entity\Brand $brand, bool $allowManager = false): bool
+    {
+        $link = $this->brandUserRepository->findOneBy(['brand' => $brand, 'user' => $this->getUser()]);
+
+        return $this->brandUserRepository->canManage($link, $allowManager);
     }
 
     protected function getActiveSubscription(): ?Subscription
