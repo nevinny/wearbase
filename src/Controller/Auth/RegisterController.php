@@ -82,7 +82,8 @@ class RegisterController extends AbstractController
             $sourceUrl = $form->get('sourceUrl')->getData();
             $enteredTitle = trim((string) $form->get('brandTitle')->getData());
             $baseSlug = strtolower((string) $slugger->slug($enteredTitle));
-            $duplicate = $enteredTitle === '' ? null : $brandRepo->findLiveExactDuplicate($enteredTitle, $baseSlug);
+            $matches = $enteredTitle === '' ? [] : $brandRepo->signupMatches($enteredTitle, $baseSlug, $sourceUrl, $user->getPhone());
+            $duplicate = count($matches) === 1 ? $brandRepo->find($matches[0]) : null;
             $confirmed = $withConfirm && (bool) $form->get('notDuplicate')->getData();
 
             if ($duplicate !== null && !$confirmed && $form->isValid()) {
@@ -145,6 +146,9 @@ class RegisterController extends AbstractController
                 $moderation = new BrandModeration();
                 $moderation->setBrand($brand);
                 $moderation->setSource(BrandModeration::SOURCE_SELF_REGISTER);
+                if ($matches) {
+                    $moderation->setAdminNote('Проверить возможные дубли карточки №' . implode(', №', $matches));
+                }
                 $em->persist($moderation);
 
                 // Карточка ждёт модерации — владелец об этом видит баннер в ЛК, а мы узнаём в TG
@@ -181,6 +185,9 @@ class RegisterController extends AbstractController
                         $brand->getId(),
                         $duplicate->getId(),
                     );
+                }
+                if (count($matches) > 1) {
+                    $adminMessage .= "\n" . $moderation->getAdminNote();
                 }
                 $adminNotifier->send($adminMessage);
             }

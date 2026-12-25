@@ -63,6 +63,8 @@ class BrandClaimGrantIntegrationTest extends KernelTestCase
         self::getContainer()->get(BrandClaimService::class)
             ->grantOwnership($claim, null, 'email_code');
 
+        self::getContainer()->get(BrandClaimService::class)->grantOwnership($claim, null, 'email_code');
+        self::assertSame(1, $this->em->getRepository(BrandUser::class)->count(['brand' => $brand]));
         // BrandUser owner
         $brandUser = self::getContainer()->get(BrandUserRepository::class)
             ->findOneBy(['brand' => $brand, 'user' => $user]);

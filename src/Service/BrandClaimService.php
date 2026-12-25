@@ -111,8 +111,14 @@ class BrandClaimService
      */
     public function grantOwnership(BrandClaim $claim, ?User $admin = null, ?string $via = null): void
     {
+        if ($claim->getStatus() === BrandClaim::STATUS_APPROVED) {
+            return;
+        }
         $brand = $claim->getBrand();
         $user  = $claim->getUser();
+        if ($brand->isMerged() || $brand->getStatus() === \Nevinny\AdminCoreBundle\Enum\Statuses::Deleted) {
+            throw new \DomainException('Заявку нужно подать на действующую карточку бренда.');
+        }
 
         if (!$user->isEmailVerified()) {
             throw new \DomainException('Почта заявителя не подтверждена — попросите подтвердить email и повторите');
