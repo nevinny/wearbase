@@ -26,8 +26,13 @@ readonly class TelegramNotifier
     /** @param array<mixed>|null $replyMarkup inline-клавиатура (reply_markup), напр. кнопка «Скрыть» */
     public function send(string $chatId, string $text, ?array $replyMarkup = null): bool
     {
+        return $this->sendTracked($chatId, $text, $replyMarkup) !== null;
+    }
+
+    public function sendTracked(string $chatId, string $text, ?array $replyMarkup = null): ?int
+    {
         if ($this->botToken === '' || $chatId === '') {
-            return false;
+            return null;
         }
 
         try {
@@ -41,10 +46,10 @@ readonly class TelegramNotifier
             if (!($data['ok'] ?? false)) {
                 $this->logger->warning('Telegram notification rejected', ['chat_id' => $chatId, 'response' => $data]);
             }
-            return $data['ok'] ?? false;
+            return ($data['ok'] ?? false) ? (int) ($data['result']['message_id'] ?? 0) : null;
         } catch (\Throwable $e) {
             $this->logger->error('Telegram notification failed', ['chat_id' => $chatId, 'error' => $e->getMessage()]);
-            return false;
+            return null;
         }
     }
 
@@ -67,14 +72,15 @@ readonly class TelegramNotifier
     }
 
     /** Перезаписать текст сообщения (убрать кнопку после действия). */
-    public function editMessageText(string $chatId, int $messageId, string $text): bool
+    public function editMessageText(string $chatId, int $messageId, string $text, ?array $replyMarkup = null): bool
     {
         if ($this->botToken === '') {
             return false;
         }
         try {
             $data = $this->httpClient->request('POST', self::API_BASE . $this->botToken . '/editMessageText', [
-                'json' => ['chat_id' => $chatId, 'message_id' => $messageId, 'text' => $text, 'parse_mode' => 'HTML'],
+                'json' => ['chat_id' => $chatId, 'message_id' => $messageId, 'text' => $text, 'parse_mode' => 'HTML']
+                    + ($replyMarkup === null ? [] : ['reply_markup' => $replyMarkup]),
                 'timeout' => self::MAX_DURATION,
                 'max_duration' => self::MAX_DURATION,
             ])->toArray(false);

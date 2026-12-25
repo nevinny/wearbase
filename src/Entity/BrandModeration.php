@@ -117,6 +117,16 @@ class BrandModeration
     public function getSuggestions(): array { return $this->suggestions ?? []; }
     public function setSuggestions(array $rows): void { $this->suggestions = $rows; }
 
+    #[ORM\Column(type: 'bigint', nullable: true)]
+    private ?int $telegramMessageId = null;
+
+    public function getTelegramMessageId(): ?int { return $this->telegramMessageId; }
+
+    public function actionVersion(): string
+    {
+        return $this->id . '.' . $this->stateHash . '.' . $this->status;
+    }
+
     public function getStateHash(): ?string { return $this->stateHash; }
     public function getSettleAfter(): ?\DateTimeImmutable { return $this->settleAfter; }
     public function getRecheckRequestedAt(): ?\DateTimeImmutable { return $this->recheckRequestedAt; }

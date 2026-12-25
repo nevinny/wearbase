@@ -823,6 +823,7 @@ class BrandIngestController extends AbstractController
             'status'           => 'reviewed',
             'brand_id'         => $brand->getId(),
             'analyze_attempts' => $moderation->getAnalyzeAttempts(),
+            'telegram_handled' => $moderation->getSource() === BrandModeration::SOURCE_SELF_REGISTER,
         ]);
     }
 

@@ -362,8 +362,11 @@ class ModerateTickCommand extends Command
             $item['suggestions'] = $this->matcher->suggestions($match, $pages, $links);
             $links = [];
         }
-        $this->postVerdict($slug, $match, $redFlags, $missing, $summary, $nicheStatus, $originStatus, $verdict, $links, $item);
+        $handled = $this->postVerdict($slug, $match, $redFlags, $missing, $summary, $nicheStatus, $originStatus, $verdict, $links, $item);
 
+        if ($handled) {
+            return true;
+        }
         try {
             $this->notifier->sendWithButtons($tgText, $this->signedButtons((int) $item['brand_id']));
         } catch (\Throwable $e) {
@@ -855,7 +858,7 @@ class ModerateTickCommand extends Command
         string $verdict,
         array $links,
         array $item,
-    ): void {
+    ): bool {
         $body = json_encode([
             'state_hash' => $item['state_hash'] ?? null,
             'moderation_id' => $item['moderation_id'] ?? null,
@@ -873,7 +876,7 @@ class ModerateTickCommand extends Command
             'suggestions'    => $item['suggestions'] ?? [],
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
-        $this->httpClient->request('POST', rtrim((string) $this->prodApiUrl, '/') . '/api/v1/moderation/verdict', [
+        $response = $this->httpClient->request('POST', rtrim((string) $this->prodApiUrl, '/') . '/api/v1/moderation/verdict', [
             'headers' => [
                 'Content-Type'  => 'application/json',
                 'X-Agent-Token' => (string) $this->apiToken,
@@ -882,5 +885,7 @@ class ModerateTickCommand extends Command
             'body'    => $body,
             'timeout' => 20,
         ])->getContent();
+
+        return json_decode($response, true)['telegram_handled'] ?? false;
     }
 }

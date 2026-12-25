@@ -14,7 +14,6 @@ use App\Entity\User;
 use App\EventListener\SignupAttributionListener;
 use App\Form\Auth\BrandRegistrationFormType;
 use App\Form\Auth\RegistrationFormType;
-use App\Notification\AdminNotifier;
 use App\Notification\EmailNotifier;
 use App\Repository\BrandRepository;
 use App\Service\BrandMarketing;
@@ -48,7 +47,6 @@ class RegisterController extends AbstractController
         FormLoginAuthenticator $authenticator,
         EmailNotifier $emailNotifier,
         SubscriptionFactory $subscriptionFactory,
-        AdminNotifier $adminNotifier,
         LookShareReferralService $lookShareReferrals,
         ReferralRewardService $referralRewards,
         BrandRepository $brandRepo,
@@ -151,13 +149,6 @@ class RegisterController extends AbstractController
                 }
                 $em->persist($moderation);
 
-                // Карточка ждёт модерации — владелец об этом видит баннер в ЛК, а мы узнаём в TG
-                // (отправка — после flush: в строке дубля нужен id нового бренда).
-                $adminMessage = sprintf(
-                    "\xF0\x9F\x86\x95 <b>Самостоятельная регистрация бренда</b>\nБренд: %s\nВладелец: %s\nСтатус: на модерации (не опубликован)",
-                    htmlspecialchars($brandTitle, ENT_QUOTES, 'UTF-8'),
-                    htmlspecialchars((string) $user->getEmail(), ENT_QUOTES, 'UTF-8'),
-                );
             } else {
                 // Regular customer registration
                 $user->setRoles(['ROLE_CUSTOMER']);
@@ -176,21 +167,6 @@ class RegisterController extends AbstractController
                     $em->getRepository(BrandDatapoint::class)->markOwnerLink($source);
                 }
             });
-
-            if (isset($adminMessage)) {
-                if ($duplicate !== null) {
-                    $adminMessage .= sprintf(
-                        "\n\xE2\x9A\xA0\xEF\xB8\x8F возможный дубль: https://wearbase.ru/ru/brands/%s — <code>php bin/console app:brand:merge %d %d</code>",
-                        $duplicate->getSlug(),
-                        $brand->getId(),
-                        $duplicate->getId(),
-                    );
-                }
-                if (count($matches) > 1) {
-                    $adminMessage .= "\n" . $moderation->getAdminNote();
-                }
-                $adminNotifier->send($adminMessage);
-            }
 
             $emailNotifier->send(
                 $user,

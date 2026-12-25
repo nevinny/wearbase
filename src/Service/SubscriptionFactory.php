@@ -19,6 +19,12 @@ class SubscriptionFactory
         private EntityManagerInterface $em,
     ) {}
 
+    public static function isFreeTrial(Subscription $subscription): bool
+    {
+        return $subscription->getTariff()?->getCode() === Tariff::CODE_FREE
+            && $subscription->getStatus() === Subscription::STATUS_TRIAL;
+    }
+
     public function createFreeTrial(Brand $brand): Subscription
     {
         // Бренд может быть ещё не сброшен в БД (регистрация бренда персистит Brand и сразу
