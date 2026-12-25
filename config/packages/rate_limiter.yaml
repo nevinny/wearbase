@@ -24,6 +24,11 @@ framework:
             limit: 120
             interval: '1 minute'
 
+        brand_event:
+            policy: sliding_window
+            limit: 120
+            interval: '1 minute'
+
         brand_report:
             policy: sliding_window
             limit: 10
