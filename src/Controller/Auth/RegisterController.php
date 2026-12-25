@@ -168,12 +168,17 @@ class RegisterController extends AbstractController
                 }
             });
 
-            $emailNotifier->send(
+            $sent = $emailNotifier->send(
                 $user,
                 'Подтвердите email — WEARBASE',
                 'verify_email',
                 ['token' => $token],
             );
+
+            if ($isBrand && $sent) {
+                $moderation->setOwnerReminderHour(0);
+                $em->flush();
+            }
 
             if ($isBrand && $form->get('marketing')->getData()
                 && !$marketing->request((string) $user->getEmail(), 'self_register', $request->getClientIp())) {

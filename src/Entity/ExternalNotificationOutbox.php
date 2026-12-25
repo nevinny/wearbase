@@ -12,6 +12,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\UniqueConstraint(name: 'uniq_external_notification_dedupe', columns: ['recipient_id', 'dedupe_key'])]
 class ExternalNotificationOutbox
 {
+    public const MAX_ATTEMPTS = 5;
     public const STATUS_PENDING = 'pending';
     public const STATUS_PROCESSING = 'processing';
     public const STATUS_SENT = 'sent';
@@ -97,7 +98,7 @@ class ExternalNotificationOutbox
         $this->lastError = null;
     }
 
-    public function retry(\DateTimeImmutable $now, string $error, int $maxAttempts = 5): void
+    public function retry(\DateTimeImmutable $now, string $error, int $maxAttempts = self::MAX_ATTEMPTS): void
     {
         $this->lockedAt = null;
         $this->lastError = mb_substr($error, 0, 2000);

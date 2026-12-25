@@ -24,6 +24,19 @@ class BrandModerationRepository extends ServiceEntityRepository
         return $this->findOneBy(['brand' => $brand]);
     }
 
+    /** @return BrandModeration[] */
+    public function dueForReminder(\DateTimeImmutable $now, int $hour, int $window): array
+    {
+        return $this->createQueryBuilder('m')
+            ->where('m.ownerReminderHour < :hour AND m.source = :source')
+            ->andWhere('m.createdAt <= :due AND m.createdAt > :expired')
+            ->setParameter('hour', $hour)
+            ->setParameter('source', BrandModeration::SOURCE_SELF_REGISTER)
+            ->setParameter('due', $now->modify("-$hour hours"))
+            ->setParameter('expired', $now->modify('-'.($hour + $window).' hours'))
+            ->getQuery()->getResult();
+    }
+
     /** Очередь на анализ, старейшие первыми. */
     public function findQueued(int $limit): array
     {

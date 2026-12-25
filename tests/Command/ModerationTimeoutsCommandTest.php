@@ -12,6 +12,9 @@ use App\Entity\BrandUser;
 use App\Entity\Notification;
 use App\Entity\User;
 use App\Notification\AdminNotifier;
+use App\Entity\ExternalNotificationOutbox;
+use App\Notification\RegistrationTelegram;
+use Symfony\Component\Clock\MockClock;
 use App\Repository\BrandClaimRepository;
 use App\Repository\BrandModerationRepository;
 use App\Service\BrandActionSigner;
@@ -46,10 +49,75 @@ class ModerationTimeoutsCommandTest extends KernelTestCase
 
     // ── а) reviewed без решения >2 дней — напоминание + троттлинг ────────────────────
 
+    public function testOwnerWindowsAndCompletion(): void
+    {
+        [$brand, $owner, $review] = $this->brandWithModeration(BrandModeration::STATUS_REVIEWED);
+        $this->em->getRepository(BrandUser::class)->findOneBy(['brand' => $brand])->setAcceptedAt(new \DateTimeImmutable());
+        $owner->setEmailVerificationToken('sample-token');
+        $review->setOwnerReminderHour(0);
+        $this->em->flush();
+        $clock = new MockClock($review->getCreatedAt()->modify('+23 hours'));
+        $tester = $this->tester($this->createStub(AdminNotifier::class), $clock);
+        $emails = fn () => $this->em->getRepository(ExternalNotificationOutbox::class)->findBy(['recipient' => $owner, 'channel' => 'email'], ['id' => 'ASC']);
+        $tester->execute([]);
+        self::assertCount(0, $emails());
+        $clock->sleep(3600);
+        $tester->execute(['--dry-run' => true]);
+        self::assertStringContainsString('Подтвердить почту', $tester->getDisplay());
+        self::assertCount(0, $emails());
+        $tester->execute([]);
+        $tester->execute([]);
+        self::assertCount(1, $emails());
+        self::assertStringContainsString('sample-token', $emails()[0]->getPayload()['html']);
+        $owner->setEmailVerifiedAt($clock->now())->setEmailVerificationToken(null);
+        $this->em->flush();
+        $clock->sleep(48 * 3600);
+        $tester->execute([]);
+        $tester->execute([]);
+        self::assertCount(2, $emails());
+        self::assertStringContainsString('/brand/links', $emails()[1]->getPayload()['html']);
+        self::assertStringNotContainsString('sample-token', $emails()[1]->getPayload()['html']);
+        $review->setStatus('rejected');
+        self::assertNull(self::getContainer()->get(ModerationOwnerNotifier::class)->reminderAction($review));
+        $review->setStatus('approved');
+        self::assertNull(self::getContainer()->get(ModerationOwnerNotifier::class)->reminderAction($review));
+    }
+
+    public function testFailedDeliveryStopsLaterRemindersAndStaleMailIsSkipped(): void
+    {
+        $c = self::getContainer();
+        $owners = $c->get(ModerationOwnerNotifier::class);
+        $reviews = [];
+        foreach ([true, false] as $verifiedAfterQueue) {
+            [$brand, $user, $review] = $this->brandWithModeration('reviewed');
+            $this->em->getRepository(BrandUser::class)->findOneBy(['brand' => $brand])->setAcceptedAt(new \DateTimeImmutable());
+            $user->setEmailVerificationToken('token');
+            $review->setOwnerReminderHour(0);
+            $this->backdate('brand_moderation', $review->getId(), ['created_at' => (new \DateTime('-25 hours'))->format('Y-m-d H:i:s')]);
+            $owners->remind($review, 24, false);
+            if ($verifiedAfterQueue) {
+                $user->setEmailVerifiedAt(new \DateTimeImmutable())->setEmailVerificationToken(null);
+            }
+            $this->em->flush();
+            $reviews[] = $review;
+        }
+        $email = $this->createMock(\App\Notification\EmailNotifier::class);
+        $email->expects(self::once())->method('sendHtml')->willReturn(false);
+        $worker = new CommandTester(new \App\Command\DeliverExternalNotificationsCommand(
+            $c->get(\App\Repository\ExternalNotificationOutboxRepository::class),
+            $c->get(\App\Repository\NotificationSettingsRepository::class), $email,
+            $this->createStub(\App\Notification\TelegramNotifier::class),
+            $this->createStub(\App\Notification\WebPushPublisherInterface::class), $this->em, $owners, 24,
+        ));
+        $worker->execute([]);
+        self::assertNull($reviews[1]->getOwnerReminderHour());
+        self::assertNull($owners->remind($reviews[1], 72, true));
+    }
+
     public function testRuleARemindsAndSetsRemindedAtThenSilentSameDay(): void
     {
         [, , $moderation] = $this->brandWithModeration(BrandModeration::STATUS_REVIEWED);
-        $moderation->setAnalyzedAt(new \DateTime('-3 days'));
+        $moderation->setSource(BrandModeration::SOURCE_MANUAL)->setAnalyzedAt(new \DateTime('-3 days'));
         $moderation->setMissing(['logo']);
         $this->em->flush();
 
@@ -208,7 +276,7 @@ class ModerationTimeoutsCommandTest extends KernelTestCase
      * который уже был запрошен (TestContainer::set() бросает "already initialized"). Остальные
      * зависимости — настоящие сервисы из контейнера, как в ModerateTickCommandTest.
      */
-    private function tester(AdminNotifier $notifier): CommandTester
+    private function tester(AdminNotifier $notifier, ?MockClock $clock = null): CommandTester
     {
         $c = self::getContainer();
 
@@ -219,6 +287,9 @@ class ModerationTimeoutsCommandTest extends KernelTestCase
             $notifier,
             $c->get(BrandActionSigner::class),
             $c->get(ModerationOwnerNotifier::class),
+            $clock ?? new MockClock(),
+            $c->get(RegistrationTelegram::class),
+            [24, 72], 24,
         ));
     }
 
