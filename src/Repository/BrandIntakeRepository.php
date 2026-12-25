@@ -83,6 +83,9 @@ final readonly class BrandIntakeRepository
         foreach ($weeks as $week => &$counts) {
             $counts += ['week' => $week, 'eligible' => 0, 'activated' => 0, 'pending' => 0,
                 'claims' => 0, 'duplicates' => 0, 'unknown' => 0, 'tests' => 0];
+            $counts['verified_only'] = ($counts['first_verified_at'] ?? 0) - $counts['activated'];
+            $counts['ready_only'] = ($counts['first_ready_at'] ?? 0) - $counts['activated'];
+            $counts['neither'] = $counts['eligible'] - $counts['activated'] - $counts['verified_only'] - $counts['ready_only'];
             $counts['rate'] = $counts['eligible'] ? $counts['activated'] / $counts['eligible'] : null;
         }
 

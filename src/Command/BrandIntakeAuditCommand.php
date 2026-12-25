@@ -22,7 +22,7 @@ final class BrandIntakeAuditCommand extends Command
 
     protected function configure(): void
     {
-        $this->addOption('weekly', null, InputOption::VALUE_NONE, 'Семь суток с момента регистрации, по неделям')
+        $this->addOption('weekly', null, InputOption::VALUE_NONE, 'Готовность карточки и подтверждение почты за семь суток по неделям регистрации')
             ->addOption('quality', null, InputOption::VALUE_NONE, 'Сводка без контактов, код 1 при нарушении целостности')
             ->addOption('first-complete', null, InputOption::VALUE_NONE, 'Первая наблюдаемая неделя после завершения всех семидневных окон');
     }
