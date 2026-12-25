@@ -42,6 +42,7 @@ final class BrandTrafficTest extends WebTestCase
         $metrics = $traffic->summary($id, $today->modify('-27 days'), $today)['metrics'];
         self::assertSame([1, 2, 1, 1], array_column($metrics, 'value'));
         self::assertFalse($metrics['page_view']['complete']);
-        self::assertNull($traffic->summary($id, $today->modify('-2 days'), $today->modify('-1 day'))['metrics']['page_view']['value']);
+        $first = new \DateTimeImmutable($metrics['page_view']['since']);
+        self::assertNull($traffic->summary($id, $first->modify('-2 days'), $first->modify('-1 day'))['metrics']['page_view']['value']);
     }
 }

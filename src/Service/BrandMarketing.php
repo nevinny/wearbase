@@ -26,14 +26,23 @@ final readonly class BrandMarketing
     {
         $email = strtolower(trim($email));
 
-        return filter_var($email, FILTER_VALIDATE_EMAIL) && !$this->outreach->isSuppressed($email)
-            && (bool) $this->db->fetchOne(
-                'SELECT 1 FROM brand_marketing_consent WHERE email = ? AND confirmed_at IS NOT NULL
+        return $this->advertisingToken($email) !== null;
+    }
+
+    public function advertisingToken(string $email): ?string
+    {
+        $email = strtolower(trim($email));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $this->outreach->isSuppressed($email)) {
+            return null;
+        }
+
+        return $this->db->fetchOne(
+                'SELECT unsubscribe_token FROM brand_marketing_consent WHERE email = ? AND confirmed_at IS NOT NULL
                     AND unsubscribed_at IS NULL AND unsubscribe_token IS NOT NULL
-                 UNION ALL SELECT 1 FROM brand_report_request WHERE email = ? AND email_verified_at IS NOT NULL
+                 UNION ALL SELECT unsubscribe_token FROM brand_report_request WHERE email = ? AND email_verified_at IS NOT NULL
                     AND marketing_consent IS NOT NULL AND unsubscribed_at IS NULL AND unsubscribe_token IS NOT NULL LIMIT 1',
                 [$email, $email],
-            );
+            ) ?: null;
     }
 
     public function request(string $email, string $source, ?string $ip): bool

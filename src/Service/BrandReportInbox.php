@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\Brand;
+use App\Entity\BrandUser;
 use App\Repository\BrandUserRepository;
 use App\Notification\EmailNotifier;
 use Doctrine\DBAL\Connection;
@@ -22,9 +23,74 @@ final readonly class BrandReportInbox
         private Connection $db,
         private BrandUserRepository $members,
         private EmailNotifier $notifier,
+        private BrandMarketing $marketing,
+        #[Autowire('%env(int:BRAND_FIRST_REPORT_DAY)%')] public int $firstDay,
+        #[Autowire('%env(int:BRAND_FOLLOWUP_REPORT_DAY)%')] public int $followupDay,
         private UrlGeneratorInterface $urls,
         #[Autowire('%env(DEFAULT_URI)%')] private string $baseUrl,
     ) {}
+
+    public function publicationPreferences(BrandUser $member): ?array
+    {
+        return $this->db->fetchAssociative(
+            'SELECT * FROM brand_report_request WHERE publication_member_id=? AND brand_id=? AND email=?',
+            [$member->getId(), $member->getBrand()->getId(), strtolower($member->getUser()->getEmail())],
+        ) ?: null;
+    }
+
+    public function configurePublication(BrandUser $member, bool $first, bool $followup): void
+    {
+        if (!$this->members->canManage($member, true) || !$member->getUser()->isEmailVerified()) {
+            throw new \DomainException('Подтвердите почту и полномочия представителя');
+        }
+        $email = strtolower($member->getUser()->getEmail());
+        $brand = $member->getBrand();
+        $now = new \DateTimeImmutable();
+        $stamp = $now->format('Y-m-d H:i:s');
+        $row = $this->publicationPreferences($member);
+        $identity = ['brand_id' => $brand->getId(), 'email' => $email, 'request_day' => $now->format('Y-m-d')];
+        if (!$row) {
+            if (!$first && !$followup) {
+                return;
+            }
+            $row = $this->db->fetchAssociative(
+                'SELECT * FROM brand_report_request WHERE brand_id=? AND email=? AND request_day=?',
+                array_values($identity),
+            );
+            if ($row && (!$row['email_verified_at'] || $row['publication_member_id'])) {
+                throw new \DomainException('Сначала завершите текущий запрос отчёта.');
+            }
+        }
+        $changes = [
+            'publication_member_id' => $member->getId(),
+            'publication_requested_at' => $first ? ($row['publication_requested_at'] ?? $stamp) : null,
+        ];
+        if ($followup && (empty($row['recurring_confirmed_at']) || !empty($row['recurring_unsubscribed_at']))) {
+            $changes += ['recurring_requested' => 1, 'recurring_confirmed_at' => $stamp,
+                'recurring_unsubscribed_at' => null, 'recurring_token' => bin2hex(random_bytes(32))];
+        } elseif (!$followup && !empty($row['recurring_requested'])) {
+            $changes += ['recurring_requested' => 0, 'recurring_unsubscribed_at' => $stamp];
+        }
+        if ($row) {
+            $this->db->update('brand_report_request', $changes, ['id' => $row['id']]);
+        } else {
+            $this->db->insert('brand_report_request', $identity + $changes + [
+                'created_at' => $stamp, 'email_verified_at' => $stamp, 'placement_requested' => 0,
+            ]);
+        }
+    }
+
+    public function publicationRequests(): iterable
+    {
+        return $this->db->iterateAssociative(
+            "SELECT r.*, b.published_at FROM brand_report_request r JOIN brand b ON b.id=r.brand_id
+             WHERE r.publication_member_id IS NOT NULL AND r.email_verified_at IS NOT NULL
+             AND b.published_at IS NOT NULL AND b.status='active' AND b.closed_at IS NULL AND b.merged_into_id IS NULL
+             AND ((r.publication_requested_at IS NOT NULL AND r.publication_sent_at IS NULL)
+                OR (r.recurring_confirmed_at IS NOT NULL AND r.recurring_unsubscribed_at IS NULL
+                    AND r.recurring_requested=1 AND r.recurring_sent_at IS NULL))"
+        );
+    }
 
     public function request(Brand $brand, string $email, bool $placement, bool $marketing, bool $recurring = false): bool
     {
@@ -125,14 +191,14 @@ final readonly class BrandReportInbox
     }
 
     /** Проверяем адрес, действующие полномочия и конкретный запрос в момент доставки. */
-    public function sendReport(int $requestId, Brand $brand, string $email, string $purpose, string $subject, string $html): bool
+    public function sendReport(int $requestId, Brand $brand, string $email, string $purpose, string $subject, string $html, bool $publication = false): bool
     {
         if (!in_array($purpose, [self::ONE_OFF, self::RECURRING], true) || trim($html) === '') {
             return false;
         }
         $email = strtolower(trim($email));
 
-        return $this->db->transactional(function () use ($requestId, $brand, $email, $purpose, $subject, $html): bool {
+        return $this->db->transactional(function () use ($requestId, $brand, $email, $purpose, $subject, $html, $publication): bool {
             $row = $this->db->fetchAssociative(
                 'SELECT r.*, bu.id AS membership_id FROM brand_report_request r
                  JOIN brand b ON b.id = r.brand_id
@@ -145,7 +211,13 @@ final readonly class BrandReportInbox
             if (!$row || !$this->members->canManage($this->members->find($row['membership_id']), true)) {
                 return false;
             }
+            if ($publication && ((int) $row['publication_member_id'] !== (int) $row['membership_id']
+                || !$this->members->find($row['membership_id'])->getUser()->isEmailVerified())) {
+                return false;
+            }
+            $sentColumn = $publication ? 'publication_sent_at' : 'report_sent_at';
             if ($purpose === self::RECURRING) {
+                $sentColumn = $publication ? 'recurring_sent_at' : null;
                 $token = $this->db->fetchOne(
                     'SELECT recurring_token FROM brand_report_request WHERE id = ? AND recurring_confirmed_at IS NOT NULL
                      AND recurring_unsubscribed_at IS NULL AND recurring_requested = 1', [$requestId],
@@ -155,16 +227,27 @@ final readonly class BrandReportInbox
                 }
                 $url = rtrim($this->baseUrl, '/') . $this->urls->generate('brand_recurring_unsubscribe', ['token' => $token]);
                 $html .= '<p><a href="'.htmlspecialchars($url, ENT_QUOTES).'">Отключить регулярные отчёты</a></p>';
-            } elseif (!$this->db->executeStatement(
-                'UPDATE brand_report_request SET report_sent_at = ? WHERE id = ? AND report_sent_at IS NULL',
+            }
+            $guard = match ($sentColumn) {
+                'publication_sent_at' => ' AND publication_requested_at IS NOT NULL',
+                'recurring_sent_at' => ' AND recurring_requested=1 AND recurring_unsubscribed_at IS NULL',
+                default => '',
+            };
+            if ($sentColumn && !$this->db->executeStatement(
+                "UPDATE brand_report_request SET $sentColumn = ? WHERE id = ? AND $sentColumn IS NULL" . $guard,
                 [date('Y-m-d H:i:s'), $requestId],
             )) {
                 return false;
             }
 
+            if ($publication && ($token = $this->marketing->advertisingToken($email))) {
+                $offer = $this->urls->generate('landing_for_brands_placement', ['_locale' => 'ru'], UrlGeneratorInterface::ABSOLUTE_URL);
+                $stop = $this->urls->generate('brand_report_unsubscribe', ['token' => $token], UrlGeneratorInterface::ABSOLUTE_URL);
+                $html .= '<p><a href="'.htmlspecialchars($offer).'">Условия платного размещения</a> · <a href="'.htmlspecialchars($stop).'">Отписаться от предложений</a></p>';
+            }
             $sent = $this->notifier->sendHtml($email, '', $subject, $html);
-            if (!$sent && $purpose === self::ONE_OFF) {
-                $this->db->update('brand_report_request', ['report_sent_at' => null], ['id' => $requestId]);
+            if (!$sent && $sentColumn) {
+                $this->db->update('brand_report_request', [$sentColumn => null], ['id' => $requestId]);
             }
 
             return $sent;

@@ -11,6 +11,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity]
 #[ORM\Table(name: 'brand_report_request')]
 #[ORM\UniqueConstraint(name: 'uniq_report_brand_email_day', columns: ['brand_id', 'email', 'request_day'])]
+#[ORM\UniqueConstraint(name: 'uniq_publication_member', columns: ['publication_member_id', 'email'])]
 class BrandReportRequest
 {
     #[ORM\Id]
@@ -48,6 +49,18 @@ class BrandReportRequest
 
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $reportSentAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $publicationMemberId = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $publicationRequestedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $publicationSentAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $recurringSentAt = null;
 
     #[ORM\Column(options: ['default' => false])]
     private bool $recurringRequested = false;

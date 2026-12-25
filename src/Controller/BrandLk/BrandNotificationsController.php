@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controller\BrandLk;
 
 use App\Entity\Notification;
+use App\Entity\BrandUser;
+use App\Service\BrandReportInbox;
 use App\Entity\NotificationSettings;
 use App\Repository\NotificationRepository;
 use App\Repository\NotificationSettingsRepository;
@@ -36,10 +38,27 @@ class BrandNotificationsController extends BrandDashboardController
         EntityManagerInterface $em,
         NotificationSettingsRepository $settingsRepo,
         NotificationRepository $notificationRepo,
+        BrandReportInbox $inbox,
     ): Response {
         $brand = $this->getActiveBrand();
         /** @var \App\Entity\User $user */
         $user = $this->getUser();
+
+        $member = $em->getRepository(BrandUser::class)->findOneBy(compact('brand', 'user'));
+        $eligible = $user->isEmailVerified() && $this->canManageBrand($brand, true);
+        if ($request->isMethod('POST') && $request->request->has('publication_reports')) {
+            if (!$eligible || !$this->isCsrfTokenValid('publication_reports_'.$brand->getId(), $request->request->getString('_token'))) {
+                throw $this->createAccessDeniedException();
+            }
+            try {
+                $inbox->configurePublication($member, $request->request->getBoolean('first'), $request->request->getBoolean('followup'));
+                $this->addFlash('success', 'Настройки отчётов сохранены');
+            } catch (\DomainException $e) {
+                $this->addFlash('danger', $e->getMessage());
+            }
+
+            return $this->redirectToRoute('brand_notification');
+        }
 
         $existingSettings = $settingsRepo->findByUser($user);
         $indexed = [];
@@ -71,6 +90,9 @@ class BrandNotificationsController extends BrandDashboardController
 
         return $this->render('brand_lk/notifications.html.twig', [
             'brand'          => $brand,
+            'reports'        => $eligible ? ($inbox->publicationPreferences($member) ?? []) : null,
+            'firstDay'       => $inbox->firstDay,
+            'followupDay'    => $inbox->followupDay,
             'eventTypes'     => self::EVENT_TYPES,
             'channels'       => self::CHANNELS,
             'settings'       => $indexed,
