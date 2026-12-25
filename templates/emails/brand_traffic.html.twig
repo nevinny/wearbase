@@ -1,0 +1,9 @@
+<h2>Карточка «{{ brand.title }}»</h2>
+<p>{{ summary.start|date('d.m.Y') }} — {{ summary.end|date('d.m.Y') }} · МСК</p>
+{% set labels = {catalog_impression: 'Показы в каталоге', page_view: 'Просмотры страницы', website: 'Переходы на сайт', social: 'Переходы в соцсети'} %}
+{% for key, metric in summary.metrics %}
+    <p>{{ labels[key] }} — <strong>{{ metric.value ?? 'нет данных' }}</strong>
+        {% if not metric.complete and metric.value is not null %} (неполный период с {{ metric.since|date('d.m.Y') }}){% endif %}
+    </p>
+{% endfor %}
+<p><a href="{{ url('brand_dashboard', {_fragment: 'brand-traffic'}) }}">Посмотреть статистику по дням</a></p>

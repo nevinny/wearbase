@@ -12,6 +12,18 @@
     {% endif %}
 </div>
 
+{% if reports is not null %}
+    <form id="publication-reports" method="post" class="mb-6 space-y-3 rounded-2xl bg-white p-5 text-sm shadow-sm">
+        <h2 class="font-semibold">Статистика после публикации</h2>
+        <input type="hidden" name="publication_reports" value="1">
+        <input type="hidden" name="_token" value="{{ csrf_token('publication_reports_' ~ brand.id) }}">
+        <p>Отчёты придут на подтверждённую почту {{ app.user.email }}. Каждый можно подключить отдельно.</p>
+        <label class="block"><input type="checkbox" name="first" value="1" {{ reports.publication_requested_at|default(null) ? 'checked' }} {{ reports.publication_sent_at|default(null) ? 'disabled' }}> Первый отчёт через {{ firstDay }} дней {{ reports.publication_sent_at|default(null) ? '· отправлен' }}</label>
+        <label class="block"><input type="checkbox" name="followup" value="1" {{ reports.recurring_requested|default(false) ? 'checked' }}> Повторный отчёт через {{ followupDay }} дней {{ reports.recurring_sent_at|default(null) ? '· отправлен' }}</label>
+        <button class="rounded-lg bg-gray-900 px-4 py-2 font-semibold text-white">Сохранить выбор</button>
+    </form>
+{% endif %}
+
 {% if notifications|length == 0 %}
     <div class="mb-8 rounded-2xl bg-white py-10 text-center text-gray-500 shadow-sm">
         <div class="mb-3 text-4xl opacity-30">🔕</div>

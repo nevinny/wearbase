@@ -110,6 +110,9 @@ class PushBrandsCommand extends Command
                 if (!$brand) {
                     $io->warning("Бренд ID {$id} не найден.");
                     $this->failed++;
+                } elseif ($brand->getMirrorProdId() !== null) {
+                    $io->warning('Зеркало саморегистрации не отправляется на прод.');
+                    ++$this->skipped;
                 } else {
                     $this->processBrand($brand, $io, $dryRun);
                     if ($publish && !$dryRun) {

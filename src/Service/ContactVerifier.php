@@ -2,6 +2,8 @@
 
 namespace App\Service;
 
+use App\Service\Support\PublicSource;
+
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
@@ -25,16 +27,21 @@ class ContactVerifier
      * Проверяет, что URL отвечает (2xx / 3xx).
      * Использует HEAD; если сервер не поддерживает HEAD — делает GET с ограничением буфера.
      */
-    public function verifyUrl(string $url): bool
+    public function verifyUrl(string $url, bool $publicOnly = false): bool
     {
         $url = $this->normalizeUrl($url);
         if ($url === null) {
             return false;
         }
 
+        $options = $publicOnly ? PublicSource::options($url) : [];
+        if ($options === null) {
+            return false;
+        }
+
         foreach (['HEAD', 'GET'] as $method) {
             try {
-                $response = $this->httpClient->request($method, $url, [
+                $response = $this->httpClient->request($method, $url, $options + [
                     'timeout'      => self::URL_TIMEOUT,
                     'max_redirects' => 5,
                     'headers'      => [

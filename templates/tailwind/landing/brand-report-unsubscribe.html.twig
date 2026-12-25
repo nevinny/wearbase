@@ -3,12 +3,19 @@
 {% block metrika %}{% endblock %}
 {% block body %}
     <section class="w-full max-w-xl mx-auto px-4 py-12">
-        {% if done %}
+        {% if recurring and done %}
+            <h1 class="text-2xl font-bold">Регулярные отчёты отключены</h1>
+        {% elseif recurring %}
+            <h1 class="text-2xl font-bold">Отключить регулярные отчёты об этом бренде?</h1>
+            <p class="mt-4">Вы по-прежнему сможете запросить разовый отчёт. Настройки рекламы сохранятся.</p>
+        {% elseif done %}
             <h1 class="text-2xl font-bold">Вы отписались от рассылки для брендов</h1>
             <p class="mt-4">На этот адрес больше не будут приходить новости и предложения для представителей брендов.</p>
         {% else %}
             <h1 class="text-2xl font-bold">Отписаться от писем для брендов?</h1>
             <p class="mt-4">Это отключит новости и предложения WEARBASE для всех брендов на этом адресе. Ответы на запросы отчётов продолжат приходить.</p>
+        {% endif %}
+        {% if not done %}
             <form method="post" class="mt-6">
                 <input type="hidden" name="_token" value="{{ csrf_token('unsubscribe_report') }}">
                 <button type="submit" class="rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Отписаться</button>

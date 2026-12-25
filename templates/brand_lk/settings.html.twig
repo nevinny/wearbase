@@ -22,7 +22,11 @@
                         <span class="rounded bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">Активен</span>
                     {% endif %}
                     <p class="mt-2 text-xs text-gray-500">
-                        Действует до: {{ subscription.currentPeriodEnd|date('d.m.Y') }}
+                        {% if subscription.active %}
+                            Действует до {{ subscription.effectiveEnd|date('d.m.Y') }}
+                        {% else %}
+                            Пробный период окончен. Доступны базовые функции бесплатного тарифа.
+                        {% endif %}
                     </p>
                 </div>
             {% else %}

@@ -54,6 +54,7 @@ class SocialPublishTickCommand extends Command
         private readonly int $startRate,
         #[Autowire('%env(int:SOCIAL_CAP)%')]
         private readonly int $cap,
+        private readonly ?\App\Service\Social\ReelsSource $source = null,
     ) {
         parent::__construct();
     }
@@ -140,6 +141,12 @@ class SocialPublishTickCommand extends Command
             }
 
             try {
+                if ($post->getReelsConsentId() && !$this->source?->reviewValid($post)) {
+                    $post->setStatus(SocialPost::STATUS_HELD)->setClaimedAt(null)
+                        ->setLastError('Разрешение отозвано или редакторская версия изменилась.');
+                    $this->em->flush();
+                    continue;
+                }
                 $mediaAbs = array_map(
                     fn (string $path) => $this->projectDir . '/public_html' . $path,
                     $post->getMediaPaths(),
@@ -161,14 +168,16 @@ class SocialPublishTickCommand extends Command
                 $post->setPublishAttempts($attempts)
                     ->setLastError(mb_substr($e->getMessage(), 0, 500))
                     ->setClaimedAt(null)
-                    ->setStatus($attempts >= self::MAX_PUBLISH_ATTEMPTS
-                        ? SocialPost::STATUS_PUBLISH_FAILED
-                        : SocialPost::STATUS_SCHEDULED);
+                    ->setStatus(match (true) {
+                        $post->getIgPublishContainer() !== null => SocialPost::STATUS_HELD,
+                        $attempts >= self::MAX_PUBLISH_ATTEMPTS => SocialPost::STATUS_PUBLISH_FAILED,
+                        default => SocialPost::STATUS_SCHEDULED,
+                    });
                 $failed++;
             }
             $this->em->flush();
 
-            if ($post->getStatus() === SocialPost::STATUS_PUBLISH_FAILED) {
+            if (in_array($post->getStatus(), [SocialPost::STATUS_PUBLISH_FAILED, SocialPost::STATUS_HELD], true)) {
                 $this->alertPublishFailed($post);
             }
         }

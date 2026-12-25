@@ -4,20 +4,22 @@
 {% set missing = moderation_missing(moderation.missing) %}
 {% set flags = moderation_flags(moderation.redFlags) %}
 
-{% if moderation.status == 'approved' %}
+{% if reminder is defined %}
+    {% set target = reminder == 'verify' ? url('app_verify_email', {token: user.emailVerificationToken}) : url(reminder == 'links' ? 'brand_links' : 'brand_profile') %}
+    <h2>Карточка «{{ brand.title }}»</h2>
+    <p>{{ reminder == 'verify' ? 'Подтвердите почту, чтобы получать сообщения по заявке.' : 'Для проверки карточки осталось заполнить данные бренда.' }}</p>
+    <p><a href="{{ target }}" class="btn">{{ label }}</a></p>
+{% elseif moderation.status == 'approved' %}
     <h2 style="margin-top:0;font-size:18px;">✅ Бренд «{{ brand.title }}» одобрен</h2>
     <p style="color:#555;line-height:1.6;">
-        Карточка встала в очередь публикации и появится в каталоге в течение часа.
+        Карточка в очереди. Когда она появится в каталоге, мы пришлём ссылку.
     </p>
 {% elseif moderation.status == 'rejected' %}
     <h2 style="margin-top:0;font-size:18px;">Карточка «{{ brand.title }}» отклонена</h2>
     <p style="color:#555;line-height:1.6;">
         {{ moderation.adminNote ?: 'К сожалению, мы не смогли опубликовать карточку.' }}
     </p>
-    <p style="color:#555;line-height:1.6;">
-        Если считаете это ошибкой — ответьте на это письмо или напишите
-        <a href="https://t.me/zyablik">@zyablik</a> в Telegram, разберёмся вручную.
-    </p>
+    <p>Если считаете это ошибкой, ответьте на это письмо.</p>
 {% elseif moderation.status == 'archived' %}
     <h2 style="margin-top:0;font-size:18px;">Заявка «{{ brand.title }}» отложена</h2>
     <p style="color:#555;line-height:1.6;">
@@ -47,13 +49,7 @@
     </p>
 {% endif %}
 
-<p style="text-align:center;">
-    <a href="{{ url('brand_dashboard') }}" class="btn">Открыть кабинет бренда</a>
-</p>
-
-<p style="color:#555;line-height:1.6;">
-    Если удобнее голосом или в мессенджере — пишите напрямую основателю площадки:
-    <a href="https://t.me/zyablik">@zyablik</a> в Telegram. Отвечаем быстро и поможем
-    довести карточку до публикации.
-</p>
+{% if reminder is not defined and moderation.status != 'rejected' %}
+    <p style="text-align:center;"><a href="{{ url('brand_dashboard') }}" class="btn">Открыть кабинет бренда</a></p>
+{% endif %}
 {% endblock %}

@@ -49,6 +49,8 @@ class InstagramPublisher implements SocialPublisherInterface
         private readonly string $projectDir = '',
         #[Autowire('%env(default::IG_REELS_SHARE_TO_FEED)%')]
         private readonly ?string $shareReelsToFeed = null,
+        private readonly ?\Doctrine\ORM\EntityManagerInterface $em = null,
+        private readonly ?\App\Service\Social\ReelsSource $source = null,
     ) {
     }
 
@@ -59,6 +61,9 @@ class InstagramPublisher implements SocialPublisherInterface
 
     public function publish(SocialChannel $channel, SocialPost $post, array $mediaAbsPaths): string
     {
+        if ($post->getExternalId() || $post->getIgPublishContainer()) {
+            throw new \RuntimeException('Публикация уже запрошена. Сначала сверьте результат в Instagram.');
+        }
         $paths = array_values(array_filter($mediaAbsPaths, 'is_file'));
         if ($paths === []) {
             throw new \RuntimeException('Instagram требует медиа — текстовый пост невозможен.');
@@ -104,7 +109,17 @@ class InstagramPublisher implements SocialPublisherInterface
         // Видео Meta транскодирует минутами, картинка готова почти сразу.
         $this->pollUntilFinished($creationId, $token, $isReels ? self::POLL_MAX_ATTEMPTS_VIDEO : self::POLL_MAX_ATTEMPTS);
 
-        return $this->publishContainer($igUserId, $creationId, $token);
+        if ($post->getReelsConsentId() && !$this->source?->reviewValid($post)) {
+            throw new \RuntimeException('Разрешение или версия ролика изменились до публикации.');
+        }
+        // После этой точки даже таймаут может означать успешный выход. Повтор только после сверки.
+        $post->markPublishRequested($creationId);
+        $this->em?->flush();
+        try {
+            return $this->publishContainer($igUserId, $creationId, $token);
+        } catch (\Throwable $e) {
+            throw new \RuntimeException("Неизвестен результат media_publish, проверьте контейнер {$creationId} вручную.", 0, $e);
+        }
     }
 
     private function createSingleContainer(string $igUserId, string $imageUrl, string $caption, string $token): string
@@ -161,7 +176,10 @@ class InstagramPublisher implements SocialPublisherInterface
 
         try {
             return $this->mediaHost->publicJpegUrl($this->projectDir . '/public_html' . $coverPath);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            if ($post->getReelsConsentId()) {
+                throw $e;
+            }
             return null;
         }
     }

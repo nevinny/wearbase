@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Controller\BrandLk;
 
-use App\Entity\Brand;
+use App\Service\Moderation\BrandSuggestionReview;
 use App\Entity\BrandDatapoint;
 use App\Entity\BrandLink;
 use App\Form\BrandLk\BrandLinkFormType;
-use App\Repository\BrandDatapointRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Component\HttpFoundation\Request;
@@ -26,10 +25,8 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/brand/links', name: 'brand_links')]
 class BrandLinkController extends BrandDashboardController
 {
-    private const MAX_LINKS_PER_BRAND = 8;
-
     #[Route('', name: '')]
-    public function index(Request $request): Response
+    public function index(Request $request, BrandSuggestionReview $draft): Response
     {
         $brand = $this->getActiveBrand();
 
@@ -42,6 +39,7 @@ class BrandLinkController extends BrandDashboardController
 
         return $this->render('brand_lk/links.html.twig', [
             'brand'    => $brand,
+            'suggestions' => $draft->pending($brand, $this->getUser(), true),
             'links'    => $brand->getActiveLinks(),
             'form'     => $form,
             'editLink' => $editLink,
@@ -64,8 +62,8 @@ class BrandLinkController extends BrandDashboardController
         }
 
         $isNew = $link === null;
-        if ($isNew && $brand->getActiveLinks()->count() >= self::MAX_LINKS_PER_BRAND) {
-            $this->addFlash('danger', sprintf('Можно добавить не больше %d ссылок на бренд.', self::MAX_LINKS_PER_BRAND));
+        if ($isNew && $brand->getActiveLinks()->count() >= BrandLink::MAX_LINKS_PER_BRAND) {
+            $this->addFlash('danger', sprintf('Можно добавить не больше %d ссылок на бренд.', BrandLink::MAX_LINKS_PER_BRAND));
             return $this->redirectToRoute('brand_links');
         }
 
@@ -74,7 +72,7 @@ class BrandLinkController extends BrandDashboardController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            if ($this->isDuplicateUrl($brand, $link)) {
+            if ($link->duplicatesActiveLink($brand)) {
                 $this->addFlash('danger', 'Такая ссылка уже добавлена.');
                 return $this->redirectToRoute('brand_links');
             }
@@ -86,10 +84,11 @@ class BrandLinkController extends BrandDashboardController
                 $link->setSlug(substr(md5($link->getLinkType() . $link->getLinkUrl()), 0, 24));
                 $em->persist($link);
             }
-            $em->flush(); // link.id нужен для datapoint'ов новой ссылки
-
-            $this->markOwnerProvenance($link, $em);
-            $em->flush();
+            $em->wrapInTransaction(static function () use ($em, $brand, $link): void {
+                $em->lock($brand, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+                $em->flush();
+                $em->getRepository(BrandDatapoint::class)->markOwnerLink($link);
+            });
 
             $this->addFlash('success', $isNew ? 'Ссылка добавлена.' : 'Ссылка обновлена.');
 
@@ -120,6 +119,7 @@ class BrandLinkController extends BrandDashboardController
         }
 
         // Правило проекта: НИКАКОГО физического DELETE от пользователя — только soft.
+        $em->getRepository(BrandDatapoint::class)->markOwnerLink($link);
         $link->setStatus(Statuses::Deleted);
         $em->flush();
 
@@ -139,36 +139,5 @@ class BrandLinkController extends BrandDashboardController
         }
 
         return null;
-    }
-
-    /** Дубль по нормализованному URL среди активных ссылок бренда (кроме самой редактируемой). */
-    private function isDuplicateUrl(Brand $brand, BrandLink $link): bool
-    {
-        $normalized = mb_strtolower(rtrim((string) $link->getLinkUrl(), '/'));
-        foreach ($brand->getActiveLinks() as $existing) {
-            if ($existing->getId() === $link->getId()) {
-                continue;
-            }
-            if (mb_strtolower(rtrim((string) $existing->getLinkUrl(), '/')) === $normalized) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /** Owner-правка: provenance=owner + ownerEditedAt на все поля ссылки, счётчики голосов сбрасываются. */
-    private function markOwnerProvenance(BrandLink $link, EntityManagerInterface $em): void
-    {
-        /** @var BrandDatapointRepository $repo */
-        $repo = $em->getRepository(BrandDatapoint::class);
-        foreach (BrandDatapoint::FIELDS[BrandDatapoint::TYPE_LINK] as $field) {
-            $repo->getOrCreate($link->getBrand(), BrandDatapoint::TYPE_LINK, $link->getId(), $field)
-                ->setProvenance(BrandDatapoint::PROV_OWNER)
-                ->setOwnerEditedAt(new \DateTime())
-                ->setState(BrandDatapoint::STATE_ACTIVE)
-                ->setConfirmCount(0)->setRejectCount(0)->setRejectWindow(0)
-                ->setQueuedRevalidateAt(null);
-        }
     }
 }

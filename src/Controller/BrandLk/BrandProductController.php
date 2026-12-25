@@ -38,6 +38,7 @@ class BrandProductController extends BrandDashboardController
         return $this->render('brand_lk/products/index.html.twig', [
             'brand'    => $brand,
             'products' => $products,
+            'can_publish' => $this->canManageBrand($brand, true),
         ]);
     }
 
@@ -51,6 +52,9 @@ class BrandProductController extends BrandDashboardController
         $brand   = $this->getActiveBrand();
         $product = new Product();
         $product->setBrand($brand);
+        if (!$this->canManageBrand($brand, true)) {
+            $product->setStatus(Statuses::Disabled);
+        }
 
         $subscription = $this->getActiveSubscription();
         if ($subscription !== null) {
@@ -299,13 +303,15 @@ class BrandProductController extends BrandDashboardController
     #[Route('/{id}/publish', name: '_publish', methods: ['POST'])]
     public function publish(Product $product, Request $request, EntityManagerInterface $em): Response
     {
+        $brand = $this->getActiveBrand();
+        $this->denyUnlessOwns($product, $brand);
+        if (!$this->canManageBrand($brand, true)) {
+            throw $this->createAccessDeniedException('Для публикации подтвердите полномочия представителя.');
+        }
         if (!$this->isCsrfTokenValid('brand_product', (string) $request->request->get('_token'))) {
             $this->addFlash('error', 'Недействительный токен');
             return $this->redirectToRoute('brand_products');
         }
-
-        $brand = $this->getActiveBrand();
-        $this->denyUnlessOwns($product, $brand);
 
         $newStatus = $product->getStatus() === Statuses::Active ? Statuses::Disabled : Statuses::Active;
         $product->setStatus($newStatus);
@@ -392,7 +398,7 @@ class BrandProductController extends BrandDashboardController
                 return $this->redirectToRoute('brand_product_import');
             }
 
-            $result = $importer->import($file, $brand);
+            $result = $importer->import($file, $brand, $this->canManageBrand($brand, true));
 
             if (!empty($result['errors']) && $result['created'] === 0 && $result['updated'] === 0) {
                 foreach ($result['errors'] as $error) {

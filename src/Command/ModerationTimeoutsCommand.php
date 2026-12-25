@@ -6,6 +6,9 @@ namespace App\Command;
 
 use App\Entity\BrandModeration;
 use App\Notification\AdminNotifier;
+use App\Notification\RegistrationTelegram;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use App\Repository\BrandClaimRepository;
 use App\Repository\BrandModerationRepository;
 use App\Service\BrandActionSigner;
@@ -54,6 +57,10 @@ class ModerationTimeoutsCommand extends Command
         private readonly AdminNotifier $notifier,
         private readonly BrandActionSigner $actionSigner,
         private readonly ModerationOwnerNotifier $ownerNotifier,
+        private readonly ClockInterface $clock,
+        private readonly RegistrationTelegram $registrations,
+        #[Autowire('%env(csv:OWNER_REMINDER_HOURS)%')] private readonly array $hours,
+        #[Autowire('%env(int:OWNER_REMINDER_WINDOW_HOURS)%')] private readonly int $window,
     ) {
         parent::__construct();
     }
@@ -67,12 +74,26 @@ class ModerationTimeoutsCommand extends Command
     {
         $io     = new SymfonyStyle($input, $output);
         $dryRun = (bool) $input->getOption('dry-run');
-        $now    = new \DateTimeImmutable('now', new \DateTimeZone('Europe/Moscow'));
+        $now    = $this->clock->now()->setTimezone(new \DateTimeZone(date_default_timezone_get()));
 
         $this->remindOverdueReviewed($now, $dryRun, $io);
         $this->reportStalledQueue($now, $dryRun, $io);
         $this->archiveStaleChangesRequested($now, $dryRun, $io);
         $this->reportOverdueClaims($now, $dryRun, $io);
+
+        foreach (array_map('intval', $this->hours) as $hour) {
+            foreach ($this->moderationRepo->dueForReminder($now, $hour, $this->window) as $review) {
+                $label = $dryRun ? $this->ownerNotifier->remind($review, $hour, true)
+                    : $this->em->wrapInTransaction(function () use ($review, $hour) {
+                        $this->em->refresh($review, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+
+                        return $this->ownerNotifier->remind($review, $hour, false);
+                    });
+                if ($label) {
+                    $io->text(sprintf('Заявка №%d · %d ч · %s', $review->getId(), $hour, $label));
+                }
+            }
+        }
 
         return Command::SUCCESS;
     }
@@ -101,7 +122,11 @@ class ModerationTimeoutsCommand extends Command
             }
 
             try {
-                $this->notifier->sendWithButtons($text, $this->signedButtons($brand->getId()));
+                if ($moderation->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+                    $this->registrations->sync($moderation->getId());
+                } else {
+                    $this->notifier->sendWithButtons($text, $this->signedButtons($brand->getId()));
+                }
             } catch (\Throwable $e) {
                 $io->warning('TG не отправлен: ' . $e->getMessage());
             }

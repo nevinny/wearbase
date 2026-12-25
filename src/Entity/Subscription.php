@@ -124,18 +124,23 @@ class Subscription
      */
     public function getPayments(): Collection { return $this->payments; }
 
-    public function isActive(): bool
+    public function isActive(?\DateTimeImmutable $now = null): bool
     {
-        if ($this->status !== self::STATUS_ACTIVE && $this->status !== self::STATUS_TRIAL) {
-            return false;
-        }
-        return $this->currentPeriodEnd === null || $this->currentPeriodEnd >= new \DateTimeImmutable();
+        $now ??= new \DateTimeImmutable();
+
+        return in_array($this->status, [self::STATUS_TRIAL, self::STATUS_ACTIVE], true)
+            && $this->currentPeriodStart <= $now && $now < $this->getEffectiveEnd();
     }
 
-    public function isOnTrial(): bool
+    public function getEffectiveEnd(): \DateTimeImmutable
     {
-        return $this->status === self::STATUS_TRIAL
-            && $this->trialEndsAt !== null
-            && $this->trialEndsAt >= new \DateTimeImmutable();
+        // У старых пробных подписок есть только дата окончания периода.
+        return $this->status === self::STATUS_TRIAL && $this->trialEndsAt !== null
+            ? min($this->currentPeriodEnd, $this->trialEndsAt) : $this->currentPeriodEnd;
+    }
+
+    public function isOnTrial(?\DateTimeImmutable $now = null): bool
+    {
+        return $this->status === self::STATUS_TRIAL && $this->isActive($now);
     }
 }

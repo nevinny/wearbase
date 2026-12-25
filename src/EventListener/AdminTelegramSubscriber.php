@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\EventListener;
 
+use App\Entity\BrandModeration;
+use App\Entity\BrandUser;
+use App\Notification\RegistrationTelegram;
+use App\Service\SubscriptionFactory;
 use App\Entity\LandingLead;
 use App\Entity\Order;
 use App\Entity\Subscription;
@@ -32,7 +36,7 @@ class AdminTelegramSubscriber
     /** @var string[] */
     private array $pending = [];
 
-    public function __construct(private readonly AdminNotifier $admin) {}
+    public function __construct(private readonly AdminNotifier $admin, private readonly ?RegistrationTelegram $registrations = null) {}
 
     public function onFlush(OnFlushEventArgs $args): void
     {
@@ -41,7 +45,26 @@ class AdminTelegramSubscriber
         }
 
         $uow = $args->getObjectManager()->getUnitOfWork();
-        foreach ($uow->getScheduledEntityInsertions() as $entity) {
+        $inserted = $uow->getScheduledEntityInsertions();
+        $brands = $owners = [];
+        foreach ([...$inserted, ...$uow->getScheduledEntityUpdates()] as $entity) {
+            if ($entity instanceof BrandModeration && $entity->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+                $this->registrations?->queue($entity);
+                if ($uow->isScheduledForInsert($entity)) {
+                    $brands[] = $entity->getBrand();
+                }
+            }
+        }
+        foreach ($inserted as $entity) {
+            if ($entity instanceof BrandUser && $entity->isOwner() && in_array($entity->getBrand(), $brands, true)) {
+                $owners[] = $entity->getUser();
+            }
+        }
+        foreach ($inserted as $entity) {
+            if (in_array($entity, $owners, true) || ($entity instanceof Subscription
+                && in_array($entity->getBrand(), $brands, true) && SubscriptionFactory::isFreeTrial($entity))) {
+                continue;
+            }
             $message = $this->buildMessage($entity);
             if ($message !== null) {
                 $this->pending[] = $message;

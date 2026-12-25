@@ -6,6 +6,7 @@ namespace App\Tests\Service;
 
 use App\Entity\Brand;
 use App\Entity\BrandClaim;
+use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Entity\Tariff;
 use App\Entity\User;
@@ -62,6 +63,8 @@ class BrandClaimGrantIntegrationTest extends KernelTestCase
         self::getContainer()->get(BrandClaimService::class)
             ->grantOwnership($claim, null, 'email_code');
 
+        self::getContainer()->get(BrandClaimService::class)->grantOwnership($claim, null, 'email_code');
+        self::assertSame(1, $this->em->getRepository(BrandUser::class)->count(['brand' => $brand]));
         // BrandUser owner
         $brandUser = self::getContainer()->get(BrandUserRepository::class)
             ->findOneBy(['brand' => $brand, 'user' => $user]);
@@ -199,6 +202,30 @@ class BrandClaimGrantIntegrationTest extends KernelTestCase
     }
 
     /** reject() по живой заявке по-прежнему работает и проставляет журнал. */
+    public function testManualAuthorityIsRecordedOnlyForTheReviewedMembership(): void
+    {
+        $this->seedFreeTariff();
+        $user = (new User())->setEmail('review@gmail.com')->setPassword('unused')->setEmailVerifiedAt(new \DateTimeImmutable());
+        $this->em->persist($user);
+        $repo = self::getContainer()->get(BrandUserRepository::class);
+        foreach (['first', 'other'] as $name) {
+            $brand = (new Brand())->setTitle($name)->setSlug('review-'.$name);
+            $this->em->persist($brand);
+            $this->em->persist((new BrandModeration())->setBrand($brand));
+            $members[$name] = (new BrandUser())->setUser($user)->setBrand($brand)->setRole('owner')->setAcceptedAt(new \DateTimeImmutable());
+            $this->em->persist($members[$name]);
+        }
+        $claim = (new BrandClaim())->setUser($user)->setBrand($members['first']->getBrand())->setMethod(BrandClaim::METHOD_MANUAL);
+        $this->em->persist($claim);
+        $this->em->flush();
+        self::assertNull($repo->ownerAuthority($members['first']));
+        self::getContainer()->get(BrandClaimService::class)->grantOwnership($claim, null, 'admin');
+        self::assertSame('admin', $repo->ownerAuthority($members['first']));
+        self::assertTrue($claim->isApproved());
+        self::assertNotNull($claim->getReviewedAt());
+        self::assertNull($repo->ownerAuthority($members['other']));
+    }
+
     public function testRejectMarksPendingClaimAndRecordsReviewer(): void
     {
         $user  = (new User())->setEmail('rejected-user@test.local')->setPassword('x')->setRoles(['ROLE_USER']);

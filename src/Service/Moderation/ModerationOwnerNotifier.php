@@ -8,6 +8,7 @@ use App\Entity\Brand;
 use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Entity\Notification;
+use App\Entity\User;
 use App\Notification\NotificationDispatcher;
 use App\Repository\BrandUserRepository;
 use App\Repository\NotificationRepository;
@@ -26,6 +27,70 @@ final class ModerationOwnerNotifier
         private readonly BrandUserRepository $brandUsers,
         private readonly NotificationRepository $notifications,
     ) {}
+
+    /** @return array{User,string,string}|null */
+    public function reminderAction(BrandModeration $review): ?array
+    {
+        if (!$review->mayRemindOwner()) {
+            return null;
+        }
+        $brand = $review->getBrand();
+        $owners = $this->brandUsers->findBy(['brand' => $brand, 'role' => BrandUser::ROLE_OWNER]);
+        if (count($owners) !== 1 || !$owners[0]->isAccepted()) {
+            return null;
+        }
+        $owner = $owners[0]->getUser();
+        if (!$owner || $owner->getStatus() !== 'active' || !$owner->getEmail()) {
+            return null;
+        }
+        if (!$owner->isEmailVerified()) {
+            return $owner->getEmailVerificationToken() ? [$owner, 'verify', 'Подтвердить почту'] : null;
+        }
+        $gaps = ModerationPolicy::forBrand($brand, $review);
+        foreach (['links' => 'Добавить сайт или соцсеть', 'logo' => 'Загрузить логотип', 'description' => 'Добавить описание'] as $field => $label) {
+            if (in_array($field, $gaps, true)) {
+                return [$owner, $field, $label];
+            }
+        }
+
+        return null;
+    }
+
+    public function remind(BrandModeration $review, int $hour, bool $dryRun): ?string
+    {
+        $action = $this->reminderAction($review);
+        if (!$action || $review->getOwnerReminderHour() >= $hour) {
+            return null;
+        }
+        [$owner, $field, $label] = $action;
+        if (!$dryRun) {
+            $brand = $review->getBrand();
+            $key = sprintf('onboarding:%d:%d:%s', $review->getId(), $hour, $field);
+            $this->notifier->dispatchOnce($owner, Notification::TYPE_SYSTEM, $key, $label.' — '.$brand->getTitle(),
+                $label, ['brand_id' => $brand->getId()], 'brand_moderation_result',
+                ['brand' => $brand, 'moderation' => $review, 'reminder' => $field, 'label' => $label]);
+            $review->setOwnerReminderHour($hour);
+        }
+
+        return $label;
+    }
+
+    public function published(Brand $brand, string $brandUrl): void
+    {
+        if (!$brand->isPublished() || !$brand->getPublishedAt() || $brand->isMerged()) {
+            return;
+        }
+        $owners = $this->brandUsers->findBy(['brand' => $brand, 'role' => BrandUser::ROLE_OWNER]);
+        if (count($owners) !== 1 || !$owners[0]->isAccepted()) {
+            return;
+        }
+        $this->notifier->dispatchOnce(
+            $owners[0]->getUser(), Notification::TYPE_SYSTEM, 'brand_published:'.$brand->getId(),
+            sprintf('Бренд «%s» опубликован', $brand->getTitle()),
+            'Карточка видна покупателям. Проверьте её в каталоге.',
+            ['brand_id' => $brand->getId()], 'brand_published', compact('brand', 'brandUrl'),
+        );
+    }
 
     public function notify(Brand $brand, BrandModeration $moderation): void
     {
@@ -69,7 +134,7 @@ final class ModerationOwnerNotifier
     private function body(BrandModeration $moderation): string
     {
         return match ($moderation->getStatus()) {
-            BrandModeration::STATUS_APPROVED => 'Карточка встала в очередь публикации и появится в каталоге в течение часа.',
+            BrandModeration::STATUS_APPROVED => 'Карточка в очереди. Когда она появится в каталоге, мы пришлём ссылку.',
             BrandModeration::STATUS_REJECTED => $moderation->getAdminNote() ?? 'Карточка отклонена модератором.',
             BrandModeration::STATUS_ARCHIVED => 'Заявку можно вернуть на проверку в любой момент — кнопка «Отправить на повторную проверку» есть в кабинете бренда.',
             default => 'Чтобы опубликовать карточку, дополните её: '

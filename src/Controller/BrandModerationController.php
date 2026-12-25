@@ -9,7 +9,10 @@ use App\Entity\BrandModeration;
 use App\Service\Agent\BrandUnpublisher;
 use App\Service\BrandActionSigner;
 use App\Service\Moderation\ModerationOwnerNotifier;
+use App\Service\Moderation\ModerationPolicy;
+use App\Service\Moderation\OnboardingSignal;
 use Doctrine\ORM\EntityManagerInterface;
+use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -34,23 +37,53 @@ class BrandModerationController extends AbstractController
         BrandUnpublisher $unpublisher,
         EntityManagerInterface $em,
         ModerationOwnerNotifier $ownerNotifier,
+        OnboardingSignal $signal,
     ): Response {
         $action = (string) $request->query->get('action', '');
         $id     = (int) $request->query->get('id', 0);
         $key    = (string) $request->query->get('key', '');
         $exp    = $request->query->has('exp') ? (int) $request->query->get('exp') : null;
 
-        if ($id <= 0 || !$signer->verify($action, $id, $key, $exp)) {
+        $version = $request->query->getString('version');
+        $signed = $version === '' ? $action : $action.':'.$version;
+        if ($id <= 0 || !$signer->verify($signed, $id, $key, $exp)) {
             return $this->page('Ссылка недействительна', 'Неверный ключ, бренд или истёкшая ссылка.', false);
         }
 
-        return match ($action) {
-            'unpublish'       => $this->doUnpublish($id, $unpublisher),
-            'approve'         => $this->doApprove($id, $em, $ownerNotifier),
-            'request-changes' => $this->doRequestChanges($id, $em, $ownerNotifier),
-            'reject'          => $this->doReject($id, $em, $ownerNotifier),
-            default           => $this->page('Неизвестное действие', "Действие «{$action}» не поддерживается.", false),
-        };
+        if ($action === 'unpublish') {
+            return $this->doUnpublish($id, $unpublisher);
+        }
+
+        return $em->getConnection()->transactional(function () use ($id, $action, $version, $em, $ownerNotifier, $signal): Response {
+            $brand = $em->find(Brand::class, $id, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+            $review = $brand ? $em->getRepository(BrandModeration::class)->findOneByBrand($brand) : null;
+            if (!$review || $brand->isMerged()) {
+                return $this->page('Заявка недоступна', 'Обновите очередь.', false);
+            }
+            $em->refresh($review, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+            if ($version === '' ? $review->getStateHash() !== null : $version !== $review->actionVersion()) {
+                return $this->page('Устаревшая кнопка', 'Откройте текущее сообщение.', false);
+            }
+            if ($action === 'recheck' && $version !== '' && in_array($review->getStatus(), ['reviewed', 'changes_requested', 'archived'], true)) {
+                $signal->touch($review, true);
+                $em->flush();
+
+                return $this->page('Проверка запрошена', 'Заявка возвращена в очередь.', true);
+            }
+            if ($review->getStatus() !== BrandModeration::STATUS_REVIEWED) {
+                return $this->page('Решение уже принято', 'Проверьте статус в очереди.', true);
+            }
+            if ($brand->isPublished() && $review->getSource() === BrandModeration::SOURCE_SELF_REGISTER && $action === 'reject') {
+                return $this->page('Карточка опубликована', 'Требуется ручная проверка.', false);
+            }
+
+            return match ($action) {
+                'approve'         => $this->doApprove($id, $em, $ownerNotifier),
+                'request-changes' => $this->doRequestChanges($id, $em, $ownerNotifier),
+                'reject'          => $this->doReject($id, $em, $ownerNotifier),
+                default           => $this->page('Неизвестное действие', "Действие «{$action}» не поддерживается.", false),
+            };
+        });
     }
 
     private function doUnpublish(int $id, BrandUnpublisher $unpublisher): Response
@@ -64,11 +97,7 @@ class BrandModerationController extends AbstractController
         );
     }
 
-    /**
-     * Одобрить премодерацию: в очередь дрип-публикации (publish_pending=1 — сам бренд
-     * опубликует publish-tick по расписанию). origin_status='unknown' навсегда блокирует
-     * publish-tick (см. PublishTickCommand) — при approve считаем сомнение снятым.
-     */
+    /** Одобрение ставит новую карточку в очередь без изменения классификации. */
     private function doApprove(int $id, EntityManagerInterface $em, ModerationOwnerNotifier $ownerNotifier): Response
     {
         $brand = $em->find(Brand::class, $id);
@@ -76,10 +105,20 @@ class BrandModerationController extends AbstractController
             return $this->page("#{$id}", "Бренд #{$id} не найден.", false);
         }
 
-        $brand->setPublishPending(true);
-        if ($brand->getOriginStatus() === 'unknown') {
-            $brand->markOrigin('ru', 'auto: одобрено премодерацией самрега', new \DateTime());
+        $review = $em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+        if (!$review || $brand->isMerged() || $brand->getStatus() !== Statuses::New) {
+            return $this->page("#{$id}", 'Карточка больше не ожидает публикации.', false);
         }
+        if ($review->getStatus() === BrandModeration::STATUS_APPROVED) {
+            return $this->page("#{$id}", 'Решение уже принято.', true);
+        }
+        if ($review->getStatus() !== BrandModeration::STATUS_REVIEWED) {
+            return $this->page("#{$id}", 'Заявка не на рассмотрении.', false);
+        }
+        if ($review->getSource() === BrandModeration::SOURCE_SELF_REGISTER && ($missing = ModerationPolicy::forBrand($brand, $review))) {
+            return $this->page("#{$id}", 'Требуется проверка — ' . implode(', ', $missing), false);
+        }
+        $brand->setPublishPending(true);
         $this->decide($em, $brand, BrandModeration::STATUS_APPROVED, 'publish', null, $ownerNotifier);
 
         return $this->page('✅ Одобрено', sprintf('«%s» поставлен в очередь публикации.', $brand->getTitle()), true);

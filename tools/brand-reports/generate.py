@@ -75,6 +75,8 @@ def main():
     today = datetime.now(ZoneInfo("Europe/Moscow")).date()
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--publication-preview", action="store_true",
+                      help="Сверить сроки и данные запрошенных отчётов в текущем окружении без отправки")
     mode.add_argument("--brands", nargs="+", metavar="SLUG")
     mode.add_argument("--top", type=int, choices=range(1, 101), metavar="1..100")
     mode.add_argument("--rebuild", type=Path, help="Пересобрать сохранённый пакет JSON без сети")
@@ -83,6 +85,9 @@ def main():
     parser.add_argument("--counter", default="105219484")
     parser.add_argument("--out", type=Path, default=Path.home() / "Downloads" / "Wearbase-Reports")
     args = parser.parse_args()
+    if args.publication_preview:
+        return subprocess.run(["php", "bin/console", "app:brand:publication-reports", "--dry-run"],
+                              cwd=ROOT, check=False).returncode
     if args.rebuild:
         render(args.rebuild.resolve(strict=True))
         return 0

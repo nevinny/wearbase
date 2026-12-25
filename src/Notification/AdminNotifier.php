@@ -58,6 +58,18 @@ class AdminNotifier
         }
     }
 
+    public function syncRegistration(?int $messageId, string $text, array $buttons): ?int
+    {
+        $markup = ['inline_keyboard' => array_map(static fn ($button) => [$button], $buttons)];
+        if ($messageId) {
+            $this->telegram->editMessageText($this->adminChatId, $messageId, $text, $markup);
+
+            return $messageId;
+        }
+
+        return $this->telegram->sendTracked($this->adminChatId, $text, $markup);
+    }
+
     public function isEnabled(): bool
     {
         return $this->adminChatId !== '';

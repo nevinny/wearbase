@@ -2,6 +2,9 @@
 {% block title %}Товары — {{ brand.title }}{% endblock %}
 
 {% block brand_content %}
+{% if not can_publish %}
+    <p class="mb-4" role="status">Можно сохранять черновики. Для публикации подтвердите полномочия представителя бренда.</p>
+{% endif %}
 <div class="mb-5 flex items-center justify-between">
     <h1 class="text-lg font-bold">Товары</h1>
     <div class="flex gap-2">
@@ -80,6 +83,7 @@
                             <a class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" href="{{ path('brand_product_edit', {id: product.id}) }}">Редактировать</a>
                             <a class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" href="{{ path('brand_product_variants', {id: product.id}) }}">Варианты</a>
                             <a class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-50" href="{{ path('brand_product_images', {id: product.id}) }}">Фото</a>
+                            {% if can_publish %}
                             <hr class="my-1 border-gray-100">
                             <form method="post" action="{{ path('brand_product_publish', {id: product.id}) }}">
                                 <input type="hidden" name="_token" value="{{ csrf_token('brand_product') }}">
@@ -87,6 +91,7 @@
                                     {{ product.isPublished ? 'Снять с публикации' : 'Опубликовать' }}
                                 </button>
                             </form>
+                            {% endif %}
                         </div>
                     </details>
                 </td>

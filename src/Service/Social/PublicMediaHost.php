@@ -80,7 +80,7 @@ class PublicMediaHost
         $headers = $response->getHeaders(false);
         $type = strtolower(trim(explode(';', $headers['content-type'][0] ?? '')[0]));
         $size = $headers['content-length'][0] ?? null;
-        if ($status !== 200 || $type !== $expectedType || ($size !== null && (int) $size !== filesize($path))) {
+        if (!filesize($path) || $status !== 200 || $type !== $expectedType || ($size !== null && (int) $size !== filesize($path))) {
             throw new \RuntimeException(sprintf(
                 'IG: после rsync проверьте раздачу %s — HTTP %d, Content-Type %s, Content-Length %s (ожидалось %s, %d байт).',
                 $url, $status, $type ?: '—', $size ?? '—', $expectedType, filesize($path),

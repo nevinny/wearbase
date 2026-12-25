@@ -18,17 +18,17 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
  * Создаёт free-trial подписку для брендов, у которых есть владелец, но нет
- * активной подписки (легаси-бренды, созданные до системы биллинга).
+ * истории подписок (легаси-бренды, созданные до системы биллинга).
  *
  * Идемпотентно: SubscriptionFactory::createFreeTrial возвращает существующую
- * активную подписку, если она уже есть.
+ * подписку, если она уже есть.
  *
  *   php bin/console app:subscription:backfill --dry-run
  *   php bin/console app:subscription:backfill
  */
 #[AsCommand(
     name: 'app:subscription:backfill',
-    description: 'Создаёт free-trial подписку для owner-брендов без активной подписки',
+    description: 'Создаёт free-trial подписку для owner-брендов без истории подписок',
 )]
 class BackfillBrandSubscriptionsCommand extends Command
 {
@@ -64,7 +64,7 @@ class BackfillBrandSubscriptionsCommand extends Command
 
         $created = 0;
         foreach ($brands as $brand) {
-            if ($this->subRepo->findActiveByBrand($brand) !== null) {
+            if ($this->subRepo->count(['brand' => $brand]) > 0) {
                 continue;
             }
             $io->writeln(sprintf('%s бренд «%s» (#%d)', $dryRun ? '[dry-run]' : '+', $brand->getTitle(), $brand->getId()));

@@ -111,8 +111,14 @@ class BrandClaimService
      */
     public function grantOwnership(BrandClaim $claim, ?User $admin = null, ?string $via = null): void
     {
+        if ($claim->getStatus() === BrandClaim::STATUS_APPROVED) {
+            return;
+        }
         $brand = $claim->getBrand();
         $user  = $claim->getUser();
+        if ($brand->isMerged() || $brand->getStatus() === \Nevinny\AdminCoreBundle\Enum\Statuses::Deleted) {
+            throw new \DomainException('Заявку нужно подать на действующую карточку бренда.');
+        }
 
         if (!$user->isEmailVerified()) {
             throw new \DomainException('Почта заявителя не подтверждена — попросите подтвердить email и повторите');
@@ -127,12 +133,9 @@ class BrandClaimService
 
         // BrandUser(owner) — идемпотентно
         $existing = $this->brandUserRepo->findOneBy(['brand' => $brand, 'user' => $user]);
-        if (!$existing) {
-            $brandUser = new BrandUser();
-            $brandUser->setBrand($brand);
-            $brandUser->setUser($user);
-            $brandUser->setRole(BrandUser::ROLE_OWNER);
-            $brandUser->setAcceptedAt(new \DateTimeImmutable());
+        $brandUser = $existing ?? (new BrandUser())->setBrand($brand)->setUser($user);
+        if (!$brandUser->isAcceptedOwner()) {
+            $brandUser->setRole(BrandUser::ROLE_OWNER)->setAcceptedAt(new \DateTimeImmutable());
             $this->em->persist($brandUser);
         }
 
@@ -149,9 +152,7 @@ class BrandClaimService
         $this->subscriptionFactory->createFreeTrial($brand);
 
         $claim->setStatus(BrandClaim::STATUS_APPROVED);
-        if ($via !== null) {
-            $claim->setVerifiedVia($via);
-        }
+        $claim->setVerifiedVia($via ?? ($admin !== null ? 'admin' : $claim->getMethod()));
         if ($admin !== null) {
             $claim->setReviewedBy($admin);
         }

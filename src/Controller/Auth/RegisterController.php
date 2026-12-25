@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Controller\Auth;
 
 use App\Entity\Brand;
+use App\Entity\BrandDatapoint;
+use App\Entity\BrandLink;
+use App\Service\Support\LinkTypeClassifier;
 use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Entity\User;
 use App\EventListener\SignupAttributionListener;
 use App\Form\Auth\BrandRegistrationFormType;
 use App\Form\Auth\RegistrationFormType;
-use App\Notification\AdminNotifier;
 use App\Notification\EmailNotifier;
 use App\Repository\BrandRepository;
 use App\Service\BrandMarketing;
@@ -45,7 +47,6 @@ class RegisterController extends AbstractController
         FormLoginAuthenticator $authenticator,
         EmailNotifier $emailNotifier,
         SubscriptionFactory $subscriptionFactory,
-        AdminNotifier $adminNotifier,
         LookShareReferralService $lookShareReferrals,
         ReferralRewardService $referralRewards,
         BrandRepository $brandRepo,
@@ -73,11 +74,14 @@ class RegisterController extends AbstractController
         $form->handleRequest($request);
 
         // Гард точного совпадения: бренд с таким именем/слагом уже в каталоге.
+        $source = null;
         $duplicate = null;
         if ($isBrand && $form->isSubmitted()) {
+            $sourceUrl = $form->get('sourceUrl')->getData();
             $enteredTitle = trim((string) $form->get('brandTitle')->getData());
             $baseSlug = strtolower((string) $slugger->slug($enteredTitle));
-            $duplicate = $enteredTitle === '' ? null : $brandRepo->findLiveExactDuplicate($enteredTitle, $baseSlug);
+            $matches = $enteredTitle === '' ? [] : $brandRepo->signupMatches($enteredTitle, $baseSlug, $sourceUrl, $user->getPhone());
+            $duplicate = count($matches) === 1 ? $brandRepo->find($matches[0]) : null;
             $confirmed = $withConfirm && (bool) $form->get('notDuplicate')->getData();
 
             if ($duplicate !== null && !$confirmed && $form->isValid()) {
@@ -85,6 +89,7 @@ class RegisterController extends AbstractController
                 // (пароль браузер не возвращает — вводится заново).
                 $form = $this->createForm($formClass, $user, ['confirm_different' => true]);
                 $form->get('brandTitle')->setData($enteredTitle);
+                $form->get('sourceUrl')->setData($sourceUrl);
 
                 return $this->render('auth/register_brand.html.twig', [
                     'form' => $form,
@@ -118,6 +123,13 @@ class RegisterController extends AbstractController
                 // сразу работает в ЛК, а публикацию открывает админ (publish_pending → app:publish-tick).
                 $brand->setStatus(Statuses::New);
                 $em->persist($brand);
+                if ($sourceUrl) {
+                    $type = LinkTypeClassifier::classify($sourceUrl);
+                    $source = (new BrandLink())->setTitle($type)->setLinkType($type)->setLinkUrl($sourceUrl)
+                        ->setSlug(substr(md5($type . $sourceUrl), 0, 24));
+                    $brand->addLink($source);
+                    $em->persist($source);
+                }
 
                 $brandUser = new BrandUser();
                 $brandUser->setUser($user);
@@ -132,15 +144,12 @@ class RegisterController extends AbstractController
                 $moderation = new BrandModeration();
                 $moderation->setBrand($brand);
                 $moderation->setSource(BrandModeration::SOURCE_SELF_REGISTER);
+                $moderation->startObservation();
+                if ($matches) {
+                    $moderation->setAdminNote('Проверить возможные дубли карточки №' . implode(', №', $matches));
+                }
                 $em->persist($moderation);
 
-                // Карточка ждёт модерации — владелец об этом видит баннер в ЛК, а мы узнаём в TG
-                // (отправка — после flush: в строке дубля нужен id нового бренда).
-                $adminMessage = sprintf(
-                    "\xF0\x9F\x86\x95 <b>Самостоятельная регистрация бренда</b>\nБренд: %s\nВладелец: %s\nСтатус: на модерации (не опубликован)",
-                    htmlspecialchars($brandTitle, ENT_QUOTES, 'UTF-8'),
-                    htmlspecialchars((string) $user->getEmail(), ENT_QUOTES, 'UTF-8'),
-                );
             } else {
                 // Regular customer registration
                 $user->setRoles(['ROLE_CUSTOMER']);
@@ -153,26 +162,24 @@ class RegisterController extends AbstractController
             $token = bin2hex(random_bytes(32));
             $user->setEmailVerificationToken($token);
 
-            $em->flush();
-
-            if (isset($adminMessage)) {
-                if ($duplicate !== null) {
-                    $adminMessage .= sprintf(
-                        "\n\xE2\x9A\xA0\xEF\xB8\x8F возможный дубль: https://wearbase.ru/ru/brands/%s — <code>php bin/console app:brand:merge %d %d</code>",
-                        $duplicate->getSlug(),
-                        $brand->getId(),
-                        $duplicate->getId(),
-                    );
+            $em->wrapInTransaction(static function (EntityManagerInterface $em) use ($source) {
+                $em->flush();
+                if ($source) {
+                    $em->getRepository(BrandDatapoint::class)->markOwnerLink($source);
                 }
-                $adminNotifier->send($adminMessage);
-            }
+            });
 
-            $emailNotifier->send(
+            $sent = $emailNotifier->send(
                 $user,
                 'Подтвердите email — WEARBASE',
                 'verify_email',
                 ['token' => $token],
             );
+
+            if ($isBrand && $sent) {
+                $moderation->setOwnerReminderHour(0);
+                $em->flush();
+            }
 
             if ($isBrand && $form->get('marketing')->getData()
                 && !$marketing->request((string) $user->getEmail(), 'self_register', $request->getClientIp())) {

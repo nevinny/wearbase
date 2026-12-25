@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controller\BrandLk;
 
 use App\Entity\BrandImage;
+use App\Service\Social\ReelsPermissions;
+use App\Entity\BrandDatapoint;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -17,14 +19,38 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 class BrandMediaController extends BrandDashboardController
 {
     #[Route('', name: '')]
-    public function index(): Response
+    public function index(ReelsPermissions $permissions): Response
     {
         $brand = $this->getActiveBrand();
 
+        $canPermit = $this->canManageBrand($brand) && $this->getUser()->isEmailVerified();
+
         return $this->render('brand_lk/media.html.twig', [
+            'canPermit' => $canPermit,
+            'publishedReels' => $canPermit ? $permissions->published($brand) : [],
+            'materials' => $canPermit ? $permissions->choices($brand) : [],
+            'permission' => $canPermit ? $permissions->current($brand) : null,
             'brand'  => $brand,
             'images' => $brand->getImages(),
         ]);
+    }
+
+    #[Route('/reels', name: '_reels', methods: ['POST'])]
+    public function reels(Request $request, ReelsPermissions $permissions): Response
+    {
+        $brand = $this->getActiveBrand(true);
+        if (!$this->getUser()->isEmailVerified() || !$this->isCsrfTokenValid('reels_'.$brand->getId(), $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException();
+        }
+        try {
+            $permissions->record($brand, $this->getUser(), (string) $request->request->get('decision'),
+                $request->request->all('materials'), $request->request->getBoolean('confirm'));
+        } catch (\DomainException $error) {
+            return new Response($error->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+        $this->addFlash('success', 'Выбор сохранён.');
+
+        return $this->redirectToRoute('brand_media');
     }
 
     #[Route('/upload', name: '_upload', methods: ['POST'])]
@@ -76,13 +102,16 @@ class BrandMediaController extends BrandDashboardController
             }
 
             $image = new BrandImage();
-            $image->setBrand($brand);
+            $image->setBrand($brand)->setSlug('');
             $image->setPreviewFile($file);
             $image->setSortOrder($nextSort++);
             $em->persist($image);
             $uploaded++;
         }
 
+        if ($uploaded) {
+            $em->getRepository(BrandDatapoint::class)->markOwnerField($brand, 'gallery');
+        }
         $em->flush();
 
         return $this->json([
@@ -107,6 +136,7 @@ class BrandMediaController extends BrandDashboardController
             return $this->json(['error' => 'Forbidden'], 403);
         }
 
+        $em->getRepository(BrandDatapoint::class)->markOwnerField($brand, 'gallery');
         $em->remove($image);
         $em->flush();
 
@@ -137,6 +167,9 @@ class BrandMediaController extends BrandDashboardController
             }
         }
 
+        if (array_intersect($order, array_keys($imagesById))) {
+            $em->getRepository(BrandDatapoint::class)->markOwnerField($brand, 'gallery');
+        }
         $em->flush();
 
         return $this->json(['ok' => true]);

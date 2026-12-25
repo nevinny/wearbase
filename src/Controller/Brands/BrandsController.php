@@ -32,6 +32,7 @@ class BrandsController extends AbstractController
      * information gain. Кураторский CityHub индексируется независимо от числа брендов.
      */
     public const MIN_INDEXABLE_BRANDS = 3;
+    public const PAGE_SIZE = 24;
 
     #[Route('/{_locale}/brands', name: 'brand_index', requirements: ['_locale' => 'en|ru|zh|ar|tr|de|fr|es|ko'], defaults: ['_locale' => 'ru'])]
     public function brand_index(Request $request, BrandRepository $repo): Response
@@ -65,7 +66,7 @@ class BrandsController extends AbstractController
         $city = $request->query->get('city');
         $style = $request->query->get('style');
         $page = max(1, (int) $request->query->get('page', 1));
-        $perPage = 24;
+        $perPage = self::PAGE_SIZE;
 
         $baseQb = $repo->createQueryBuilder('b')
             ->andWhere('b.status = :active')

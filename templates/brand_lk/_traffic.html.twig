@@ -1,0 +1,34 @@
+{% set names = {catalog_impression: 'Показы в каталоге', page_view: 'Просмотры страницы', website: 'На сайт', social: 'В соцсети'} %}
+<section id="brand-traffic" class="mb-6 min-w-0 rounded-2xl bg-white p-5 shadow-sm">
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="font-semibold">Статистика карточки</h2>
+        <span class="text-sm text-gray-600">{{ traffic.start|date('d.m.Y') }} — {{ traffic.end|date('d.m.Y') }} · МСК</span>
+    </div>
+    <dl class="my-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {% for key, metric in traffic.metrics %}
+            <div>
+                <dt class="text-sm text-gray-600">{{ names[key] }}</dt>
+                <dd data-metric="{{ key }}" class="mt-1 text-xl font-semibold tabular-nums">{{ metric.value ?? 'Нет данных' }}</dd>
+                {% if not metric.complete and metric.value is not null %}
+                    <dd class="text-xs text-amber-800">Неполный период с {{ metric.since|date('d.m.Y') }}</dd>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </dl>
+    <details>
+        <summary class="cursor-pointer text-sm font-medium underline underline-offset-4">Посмотреть по дням</summary>
+        <p class="my-3 text-xs text-gray-600">Показ засчитывается один раз за открытие каталога, когда видна хотя бы половина карточки. Просмотры включают внешние входы. Переходы считаем по нажатиям на ссылки. Прочерк означает, что данных нет.</p>
+        <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs tabular-nums">
+                <thead><tr><th class="text-left">Дата</th>{% for label in names %}<th class="px-2">{{ label }}</th>{% endfor %}</tr></thead>
+                <tbody>
+                {% for day, values in traffic.days %}
+                    <tr class="border-t"><th scope="row" class="py-2 text-left font-normal">{{ day|date('d.m') }}</th>
+                        {% for value in values %}<td class="px-2">{{ value ?? '—' }}</td>{% endfor %}
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </details>
+</section>

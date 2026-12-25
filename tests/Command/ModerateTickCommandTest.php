@@ -78,6 +78,7 @@ class ModerateTickCommandTest extends TestCase
             'token',
             'secret',
             $projectDir ?? sys_get_temp_dir(),
+            new \App\Service\Moderation\SelfRegistrationMirror($em ?? $this->createMock(EntityManagerInterface::class)),
         );
     }
 
@@ -383,7 +384,7 @@ class ModerateTickCommandTest extends TestCase
         self::assertContains('links', $missing);
         self::assertContains('no_links', $flags);
         $args = [['identity_match' => 'confirmed'], [], 'in', 'ru'];
-        self::assertSame('request_changes', $this->invoke($command, 'decideVerdict', [...$args, ['price']]));
+        self::assertSame('publish', $this->invoke($command, 'decideVerdict', [...$args, ['price']]));
         self::assertSame('publish', $this->invoke($command, 'decideVerdict', [...$args, ['founding_year']]));
     }
 
@@ -395,6 +396,7 @@ class ModerateTickCommandTest extends TestCase
             'has_priced_product' => true,
             'founding_year'      => 2020,
             'description'        => 'Бренд одежды ручной работы',
+            'has_official_link'  => true,
             'link_count'         => 1,
         ];
 
@@ -581,6 +583,7 @@ class ModerateTickCommandTest extends TestCase
             'token',
             'secret',
             sys_get_temp_dir(),
+            new \App\Service\Moderation\SelfRegistrationMirror($em),
         );
 
         $this->assertSame(['duplicate_candidate:title~rishi-store'], $this->invoke($command, 'duplicateFlags', ['Rishi', null, 'rishi']));

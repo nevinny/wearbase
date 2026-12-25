@@ -7,6 +7,7 @@
 {% set section_class = 'block text-xs font-bold uppercase tracking-wider text-gray-400 mb-3' %}
 
 <h1 class="mb-5 text-lg font-bold">Профиль бренда</h1>
+{% include 'brand_lk/_suggestions.html.twig' %}
 
 <div class="grid items-start gap-6 lg:grid-cols-3">
     <div class="lg:col-span-2">
@@ -29,7 +30,7 @@
                         {{ form_errors(form.anons) }}
                     </div>
                     <div>
-                        <label class="{{ label_class }}">Полное описание</label>
+                        <label id="description" class="{{ label_class }}">Полное описание</label>
                         {{ form_widget(form.description, {'attr': {'class': input_class, 'rows': 4}}) }}
                         {{ form_errors(form.description) }}
                     </div>
@@ -41,7 +42,7 @@
                 </div>
 
                 {# Логотип #}
-                <span class="{{ section_class }} border-t border-gray-100 pt-5">Логотип</span>
+                <span id="logo" class="{{ section_class }} border-t border-gray-100 pt-5">Логотип</span>
                 <div class="mb-6 text-sm">
                     {{ form_widget(form.logoFile) }}
                     <div class="form-error mt-1 text-sm text-red-600">{{ form_errors(form.logoFile) }}</div>

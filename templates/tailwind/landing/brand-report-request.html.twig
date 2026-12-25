@@ -20,11 +20,17 @@
                 <p class="mt-3 text-gray-700">Мы проверим, что вы представляете бренд, прежде чем отправить отчёт. Для управления карточкой нужно будет подать отдельную заявку.</p>
                 <form method="post" class="mt-6 space-y-3">
                     <input type="hidden" name="_token" value="{{ csrf_token('confirm_report_' ~ brand.id) }}">
+                    {% if recurringRequested %}
+                        <label class="flex gap-3 text-sm">
+                            <input type="checkbox" name="recurring" value="1">
+                            Подтверждаю подписку на регулярные отчёты по бренду «{{ brand.title }}»
+                        </label>
+                    {% endif %}
                     {% if marketingRequested %}
                         <p class="text-sm text-gray-700">{{ marketingConsent }}</p>
                         <p class="text-sm text-gray-600">Подписка необязательна. Отписаться можно по ссылке в каждом письме рассылки.</p>
-                        <button type="submit" name="marketing" value="1" class="w-full rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Подтвердить почту и подписку</button>
-                        <button type="submit" name="marketing" value="0" class="w-full rounded-xl border border-gray-300 px-4 py-3 font-semibold hover:bg-gray-50">Только подтвердить почту</button>
+                        <button type="submit" name="marketing" value="1" class="w-full rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Подтвердить почту и получать рекламные предложения</button>
+                        <button type="submit" name="marketing" value="0" class="w-full rounded-xl border border-gray-300 px-4 py-3 font-semibold hover:bg-gray-50">{{ recurringRequested ? 'Подтвердить без рекламы' : 'Только подтвердить почту' }}</button>
                     {% else %}
                         <button type="submit" name="marketing" value="0" class="w-full rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Подтвердить почту</button>
                     {% endif %}
@@ -32,6 +38,9 @@
             {% elseif stage == 'verified' %}
                 <h1 class="text-2xl font-bold">Почта подтверждена</h1>
                 <p class="mt-3 text-gray-700">Команда WEARBASE проверит, что вы представляете бренд, и отправит отчёт на эту почту. Если данных мало, сообщим об этом.</p>
+                {% if recurringToken %}
+                    <p class="mt-3 text-sm">Регулярные отчёты подключены. <a class="underline" href="{{ path('brand_recurring_unsubscribe', {token: recurringToken}) }}">Отключить отчёты</a></p>
+                {% endif %}
                 {% if unsubscribeToken %}
                     <p class="mt-3 text-sm text-gray-600">Вы подписались на рассылку для представителей брендов. <a class="underline" href="{{ path('brand_report_unsubscribe', {token: unsubscribeToken}) }}">Отписаться</a></p>
                 {% endif %}
@@ -67,6 +76,10 @@
                     <label class="flex items-start gap-3 text-sm">
                         <input type="checkbox" name="placement" value="1" class="mt-0.5 h-4 w-4 shrink-0">
                         <span>Хочу также узнать об оформлении карточки под ключ за 5&nbsp;000&nbsp;₽.<span class="block text-gray-600 mt-1">Необязательно. Это не заказ услуги.</span></span>
+                    </label>
+                    <label class="flex items-start gap-3 text-sm">
+                        <input type="checkbox" name="recurring" value="1" class="mt-0.5 h-4 w-4 shrink-0">
+                        <span>Хочу получать регулярные отчёты по этому бренду. Отписаться можно в каждом отчёте.</span>
                     </label>
                     <label class="flex items-start gap-3 text-sm">
                         <input type="checkbox" name="marketing" value="1" class="mt-0.5 h-4 w-4 shrink-0">

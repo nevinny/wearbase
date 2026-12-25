@@ -6,7 +6,9 @@ use App\Entity\Brand;
 use App\Entity\BrandLink;
 use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
+use App\Repository\ProductRepository;
 use App\Service\Agent\BrandIngestService;
+use App\Service\Moderation\ModerationPolicy;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
@@ -577,6 +579,42 @@ class BrandIngestController extends AbstractController
         ]);
     }
 
+    #[Route('/brands/reels/result', name: 'api_brand_reels_result', methods: ['POST'])]
+    public function reelsResult(Request $request, RateLimiterFactory $agentApiLimiter,
+        \App\Service\Social\ReelsPermissions $permissions): JsonResponse
+    {
+        if (($deny = $this->authorize($request, $agentApiLimiter)) !== null) {
+            return $deny;
+        }
+        $ok = $permissions->saveResult($request->toArray());
+
+        return $this->json(['ok' => $ok], $ok ? 200 : 422);
+    }
+
+    #[Route('/brands/reels', name: 'api_brand_reels', methods: ['GET'])]
+    public function reels(Request $request, EntityManagerInterface $em, RateLimiterFactory $agentApiLimiter,
+        \App\Service\Social\ReelsPermissions $permissions): JsonResponse
+    {
+        if (($deny = $this->authorize($request, $agentApiLimiter, checkSignature: false)) !== null) {
+            return $deny;
+        }
+        $items = [];
+        $ids = $em->getConnection()->fetchFirstColumn(
+            "SELECT DISTINCT c.brand_id FROM reels_consent c JOIN brand_moderation m ON m.brand_id=c.brand_id
+             WHERE m.source='self_register' AND m.is_test=0 AND m.status='approved'"
+        );
+        foreach ($ids as $id) {
+            $brand = $em->find(Brand::class, $id);
+            if (!$brand?->isPublished() || $brand->isMerged() || $brand->getClosedAt() || !($grant = $permissions->current($brand))) {
+                continue;
+            }
+            $items[] = ['prod_id' => $brand->getId(), 'slug' => $brand->getSlug(), 'title' => $brand->getTitle(),
+                'consent_id' => $grant->getId(), 'materials' => $grant->materials];
+        }
+
+        return $this->json(['items' => $items], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     /**
      * ID/slug брендов, опубликованных дрипом (app:brand:publish-tick) за последние N часов —
      * dev не видит, что реально вывел дрип на проде (публикация происходит только тут).
@@ -600,26 +638,29 @@ class BrandIngestController extends AbstractController
             // 294 легаси-бренда (сид 11.2025) активны на витрине, но предшествуют дрипу
             // и published_at у них NULL. Полный синк должен видеть весь active-набор.
             $rows = $em->getConnection()->fetchAllAssociative(
-                "SELECT id, slug, title, published_at FROM brand WHERE status = 'active' ORDER BY published_at DESC, id DESC",
+                "SELECT id, slug, title, published_at, status, merged_into_id FROM brand WHERE status = 'active' ORDER BY published_at DESC, id DESC",
             );
         } else {
             $hours = max(1, min(168, $hours));
             $since = (new \DateTime('now', new \DateTimeZone('Europe/Moscow')))->modify("-{$hours} hours")->format('Y-m-d H:i:s');
             $rows = $em->getConnection()->fetchAllAssociative(
-                'SELECT id, slug, title, published_at FROM brand WHERE published_at >= ? ORDER BY published_at DESC',
+                'SELECT id, slug, title, published_at, status, merged_into_id FROM brand WHERE published_at >= ? ORDER BY published_at DESC',
                 [$since],
             );
         }
 
-        // Ключ сопоставления с dev — slug (prod brand.id ≠ dev brand.id, свой autoincrement,
-        // см. BrandIngestService: матчинг по slug), поэтому id переименован в prod_id и
-        // не первым полем — только для аудита на стороне прода.
+        $selfRegistered = array_flip($em->getConnection()->fetchFirstColumn(
+            "SELECT brand_id FROM brand_moderation WHERE source='self_register'"
+        ));
         $items = array_map(static fn (array $r) => [
             'slug'         => $r['slug'],
             'title'        => $r['title'],
             'published_at' => $r['published_at'],
             'url'          => 'https://wearbase.ru/ru/brands/' . rawurlencode((string) $r['slug']),
             'prod_id'      => (int) $r['id'],
+            'self_register' => isset($selfRegistered[$r['id']]),
+            'merged_into_id' => $r['merged_into_id'],
+            'status' => $r['status'],
         ], $rows);
 
         return $this->json(['hours' => $hours, 'since' => $since, 'count' => count($items), 'items' => $items]);
@@ -636,6 +677,7 @@ class BrandIngestController extends AbstractController
     public function moderationQueue(
         Request $request,
         EntityManagerInterface $em,
+        ProductRepository $products,
         RateLimiterFactory $agentApiLimiter,
     ): JsonResponse {
         if (($deny = $this->authorize($request, $agentApiLimiter, checkSignature: false)) !== null) {
@@ -647,20 +689,28 @@ class BrandIngestController extends AbstractController
 
         $sql = "SELECT b.id, b.title, b.slug, b.status, b.email, b.phone, b.address, b.city,
                        b.description, b.anons, b.logo, b.founding_year, b.created_at AS registered_at,
-                       bm.id AS moderation_id, bm.analyze_attempts,
+                       bm.id AS moderation_id, bm.analyze_attempts, bm.state_hash, bm.source, b.merged_into_id,
                        (SELECT COUNT(*) FROM brand_link  bl WHERE bl.brand_id = b.id) AS link_count,
                        (SELECT COUNT(*) FROM brand_image bi WHERE bi.brand_id = b.id) AS image_count,
                        (SELECT COUNT(*) FROM product p WHERE p.brand_id = b.id) AS product_count,
-                       (SELECT COUNT(*) FROM product p WHERE p.brand_id = b.id AND p.price IS NOT NULL AND p.price > 0) AS priced_product_count,
                        owner.email AS owner_email, owner.email_verified_at AS owner_email_verified_at
                   FROM brand_moderation bm
                   JOIN brand b ON b.id = bm.brand_id
                   LEFT JOIN brand_user bu ON bu.brand_id = b.id AND bu.role = 'owner'
                   LEFT JOIN client owner ON owner.id = bu.user_id
-                 WHERE " . ($id !== null ? 'b.id = ' . (int) $id : "bm.status = 'queued'")
+                 WHERE " . ($id !== null ? 'b.id = ' . (int) $id : "bm.status = 'queued' AND (bm.settle_after IS NULL OR bm.settle_after <= :now)")
             . ' ORDER BY bm.created_at ASC LIMIT ' . $limit;
 
-        $rows = $em->getConnection()->fetchAllAssociative($sql);
+        $official = $sources = [];
+        // Одним запросом для страницы очереди. Общее число ссылок оставляем старым клиентам.
+        $rows = $em->getConnection()->fetchAllAssociative($sql, $id !== null ? [] : ['now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')]);
+        $priced = $products->pricedCounts(array_column($rows, 'id'));
+        foreach ($em->getRepository(BrandLink::class)->findBy(['brand' => array_column($rows, 'id'), 'status' => Statuses::Active]) as $link) {
+            if (ModerationPolicy::officialLink($link->getLinkType(), $link->getLinkUrl())) {
+                $official[$link->getBrand()->getId()] = true;
+                $sources[$link->getBrand()->getId()][] = $link->getLinkUrl();
+            }
+        }
 
         $items = array_map(static fn (array $r): array => [
             'brand_id'             => (int) $r['id'],
@@ -676,12 +726,17 @@ class BrandIngestController extends AbstractController
             'logo'                 => $r['logo'],
             'founding_year'        => $r['founding_year'],
             'registered_at'        => $r['registered_at'],
+            'self_register'        => $r['source'] === BrandModeration::SOURCE_SELF_REGISTER,
+            'merged_into_id'       => $r['merged_into_id'],
+            'state_hash'           => $r['state_hash'],
             'moderation_id'        => (int) $r['moderation_id'],
             'analyze_attempts'     => (int) $r['analyze_attempts'],
             'link_count'           => (int) $r['link_count'],
+            'sources'              => $sources[$r['id']] ?? [],
+            'has_official_link'    => isset($official[$r['id']]),
             'image_count'          => (int) $r['image_count'],
             'product_count'        => (int) $r['product_count'],
-            'has_priced_product'   => ((int) $r['priced_product_count']) > 0,
+            'has_priced_product'   => isset($priced[$r['id']]),
             'owner_email'          => $r['owner_email'],
             'owner_email_verified' => $r['owner_email_verified_at'] !== null,
         ], $rows);
@@ -705,6 +760,7 @@ class BrandIngestController extends AbstractController
         Request $request,
         EntityManagerInterface $em,
         RateLimiterFactory $agentApiLimiter,
+        BrandIngestService $ingest,
     ): JsonResponse {
         if (($deny = $this->authorize($request, $agentApiLimiter)) !== null) {
             return $deny;
@@ -725,7 +781,21 @@ class BrandIngestController extends AbstractController
             return $this->json(['status' => 'not_found']);
         }
 
-        $moderation = $em->getRepository(BrandModeration::class)->findOneBy(['brand' => $brand]);
+        return $em->getConnection()->transactional(fn () => $this->saveVerdict($em, $brand, $payload, $ingest));
+    }
+
+    private function saveVerdict(EntityManagerInterface $em, Brand $brand, array $payload, BrandIngestService $ingest): JsonResponse
+    {
+        $moderation = $em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+        if ($moderation?->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+            $em->refresh($moderation, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+            if ($moderation->getStatus() !== BrandModeration::STATUS_QUEUED
+                || $moderation->getStateHash() !== ($payload['state_hash'] ?? null)
+                || ($payload['moderation_id'] ?? $moderation->getId()) !== $moderation->getId()
+                || $moderation->getSettleAfter() > new \DateTimeImmutable() || $brand->isMerged()) {
+                return $this->json(['status' => 'stale'], Response::HTTP_CONFLICT);
+            }
+        }
         if ($moderation === null) {
             // Заявки не было в очереди (напр. ручной прогон мимо самрега) — заводим запись сами.
             $moderation = (new BrandModeration())->setBrand($brand)->setSource(BrandModeration::SOURCE_MANUAL);
@@ -746,6 +816,9 @@ class BrandIngestController extends AbstractController
         $moderation->setIdentityMatch(isset($payload['identity_match']) ? (string) $payload['identity_match'] : null);
         $moderation->setControlProof(isset($payload['control_proof']) ? (string) $payload['control_proof'] : null);
         $moderation->setEvidence(is_array($payload['evidence'] ?? null) ? $payload['evidence'] : null);
+        if ($moderation->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+            $ingest->stageSuggestions($moderation, is_array($payload['suggestions'] ?? null) ? $payload['suggestions'] : []);
+        }
         $moderation->setRedFlags(is_array($payload['red_flags'] ?? null) ? $payload['red_flags'] : null);
         $moderation->setMissing(is_array($payload['missing'] ?? null) ? $payload['missing'] : null);
         $moderation->setSummary(isset($payload['summary']) ? mb_substr((string) $payload['summary'], 0, 4000) : null);
@@ -786,6 +859,7 @@ class BrandIngestController extends AbstractController
             'status'           => 'reviewed',
             'brand_id'         => $brand->getId(),
             'analyze_attempts' => $moderation->getAnalyzeAttempts(),
+            'telegram_handled' => $moderation->getSource() === BrandModeration::SOURCE_SELF_REGISTER,
         ]);
     }
 

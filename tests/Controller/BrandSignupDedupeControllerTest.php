@@ -199,6 +199,27 @@ class BrandSignupDedupeControllerTest extends DatabaseDependentWebTestCase
         $this->assertNull($repo->findLiveExactDuplicate('Nothing Like This ' . uniqid(), 'nothing-like-' . uniqid()));
     }
 
+    public function testContactsAndAmbiguity(): void
+    {
+        self::createClient();
+        $repo = $this->em()->getRepository(Brand::class);
+        $a = $this->makeBrand('North-Sun', uniqid('north'));
+        $b = $this->makeBrand('North Sun', uniqid('another'));
+        $a->setPhone('+7 (900) 123-45-67');
+        foreach ([$a, $b] as $brand) {
+            foreach (['https://www.shared.example/shop', 'https://vk.com/'.$brand->getSlug()] as $url) {
+                $this->em()->persist((new \App\Entity\BrandLink())->setBrand($brand)->setSlug(uniqid())
+                    ->setTitle('Link')->setLinkUrl($url)->setLinkType('website'));
+            }
+        }
+        $this->em()->flush();
+        self::assertNull($repo->findLiveExactDuplicate('NORTH SUN', 'northsun'));
+        self::assertCount(2, $repo->signupMatches('Unique', 'uniq', 'https://SHARED.example', null));
+        self::assertSame($a, $repo->findLiveExactDuplicate('Unique', 'uniq', 'https://vk.com/'.$a->getSlug().'/?utm_source=a'));
+        self::assertNull($repo->findLiveExactDuplicate('Unique', 'uniq', 'https://vk.com/other'));
+        self::assertSame($a, $repo->findLiveExactDuplicate('Unique', 'uniq', null, '89001234567'));
+    }
+
     public function testNonMatchingNameCreatesBrandAsBefore(): void
     {
         $this->skipIfNoDatabase();

@@ -72,6 +72,13 @@
             </div>
 
             <div class="mb-4">
+                {{ form_label(form.sourceUrl, null, {'label_attr': {'class': tw_label}}) }}
+                {{ form_widget(form.sourceUrl, {'attr': {'class': tw_input, 'placeholder': 'example.ru или https://vk.com/brand'}}) }}
+                <p class="mt-1 text-sm text-gray-500">Можно добавить позже в кабинете. Ссылка поможет проверить бренд.</p>
+                <div class="mt-1 text-sm text-red-600">{{ form_errors(form.sourceUrl) }}</div>
+            </div>
+
+            <div class="mb-4">
                 {{ form_label(form.firstName, null, {'label_attr': {'class': tw_label}}) }}
                 {{ form_widget(form.firstName, {'attr': {'class': tw_input, 'placeholder': 'Иван'}}) }}
                 <div class="mt-1 text-sm text-red-600">{{ form_errors(form.firstName) }}</div>

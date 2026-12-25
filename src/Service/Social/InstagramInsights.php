@@ -27,6 +27,20 @@ class InstagramInsights
     ) {
     }
 
+    public function permalink(string $mediaId, string $token): string
+    {
+        $data = $this->httpClient->request('GET', self::API_BASE.'/'.$mediaId, [
+            'query' => ['fields' => 'permalink', 'access_token' => $token],
+            'timeout' => 30,
+        ])->toArray(false);
+        $this->assertNoError($data);
+        if (($data['id'] ?? null) !== $mediaId || empty($data['permalink'])) {
+            throw new \RuntimeException('Нет подтверждённой ссылки Instagram.');
+        }
+
+        return $data['permalink'];
+    }
+
     /**
      * @return array<string, int> metric name => value
      */

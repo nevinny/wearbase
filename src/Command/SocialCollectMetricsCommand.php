@@ -40,6 +40,7 @@ class SocialCollectMetricsCommand extends Command
         private readonly SocialPostMetricRepository $metrics,
         private readonly InstagramInsights $insights,
         private readonly SecretCipher $cipher,
+        private readonly \App\Service\Social\ReelsSource $source,
     ) {
         parent::__construct();
     }
@@ -84,7 +85,20 @@ class SocialCollectMetricsCommand extends Command
         $failed = 0;
         foreach ($posts as $post) {
             try {
-                $snapshot = $this->collectOne($post);
+                $ownerReport = $post->getReelsConsentId() && !$dryRun;
+                if ($ownerReport && !$post->getExternalUrl()) {
+                    $token = $this->cipher->decrypt((string) $post->getChannel()->getTokenEnc());
+                    $post->setExternalUrl($this->insights->permalink($post->getExternalId(), $token));
+                    $this->em->flush();
+                }
+                try {
+                    [$snapshot, $available] = $this->collectOne($post);
+                } catch (\Throwable $error) {
+                    if ($ownerReport) {
+                        $this->source->report($post, []);
+                    }
+                    throw $error;
+                }
                 $ok++;
 
                 if ($dryRun) {
@@ -99,6 +113,9 @@ class SocialCollectMetricsCommand extends Command
 
                 $this->em->persist($snapshot);
                 $this->em->flush();
+                if ($ownerReport) {
+                    $this->source->report($post, $available);
+                }
 
                 $io->text(sprintf(
                     '#%d [%s]: reach=%d likes=%d comments=%d shares=%d saves=%d views=%d avg_watch_ms=%d',
@@ -118,7 +135,7 @@ class SocialCollectMetricsCommand extends Command
     }
 
     /** Снимок для одного поста (не сохраняет — persist/flush решает вызывающий, dry-run это ценит). */
-    private function collectOne(SocialPost $post): SocialPostMetric
+    private function collectOne(SocialPost $post): array
     {
         $mediaId = (string) $post->getExternalId();
         $channel = $post->getChannel();
@@ -136,7 +153,7 @@ class SocialCollectMetricsCommand extends Command
         // не insights) и меняет только свою размерность — иначе затрём накопленные клики.
         $latest = $this->metrics->findLatestForPost($post);
 
-        return (new SocialPostMetric())
+        $snapshot = (new SocialPostMetric())
             ->setPost($post)
             ->setReach($values['reach'] ?? 0)
             ->setLikes($values['likes'] ?? 0)
@@ -147,5 +164,7 @@ class SocialCollectMetricsCommand extends Command
             ->setAvgWatchMs($values['ig_reels_avg_watch_time'] ?? 0)
             ->setLinkTaps($latest?->getLinkTaps() ?? 0)
             ->setMeasuredAt(new \DateTime());
+
+        return [$snapshot, $values];
     }
 }

@@ -96,11 +96,97 @@ class BrandModeration
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     private ?string $adminNote = null;
 
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstReadyAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstVerifiedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstProductAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstClickAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstVisitAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $ownerReturnedAt = null;
+
+    #[ORM\Column]
+    private bool $observed = false;
+
+    #[ORM\Column]
+    private bool $isTest = false;
+
+    public function startObservation(bool $test = false): void
+    {
+        $this->observed = true;
+        $this->isTest = $test;
+    }
+
     #[ORM\Column]
     private \DateTimeImmutable $createdAt;
 
     #[ORM\Column]
     private \DateTimeImmutable $updatedAt;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $recheckRequestedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $settleAfter = null;
+
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $stateHash = null;
+
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $suggestions = null;
+
+    public function getSuggestions(): array { return $this->suggestions ?? []; }
+    public function setSuggestions(array $rows): void { $this->suggestions = $rows; }
+
+    #[ORM\Column(type: 'bigint', nullable: true)]
+    private ?int $telegramMessageId = null;
+
+    public function getTelegramMessageId(): ?int { return $this->telegramMessageId; }
+
+    public function actionVersion(): string
+    {
+        return $this->id . '.' . $this->stateHash . '.' . $this->status;
+    }
+
+    // NULL — старые заявки и регистрации без успешного первого письма.
+    #[ORM\Column(nullable: true)]
+    private ?int $ownerReminderHour = null;
+
+    public function getOwnerReminderHour(): ?int { return $this->ownerReminderHour; }
+    public function setOwnerReminderHour(?int $hour): void { $this->ownerReminderHour = $hour; }
+
+    public function mayRemindOwner(): bool
+    {
+        return $this->ownerReminderHour !== null && $this->source === self::SOURCE_SELF_REGISTER
+            && $this->intakeStage !== 'closed' && !$this->brand->isMerged()
+            && $this->brand->getStatus() === \Nevinny\AdminCoreBundle\Enum\Statuses::New
+            && in_array($this->status, [self::STATUS_QUEUED, self::STATUS_REVIEWED, self::STATUS_CHANGES_REQUESTED], true);
+    }
+
+    public function getStateHash(): ?string { return $this->stateHash; }
+    public function getSettleAfter(): ?\DateTimeImmutable { return $this->settleAfter; }
+    public function getRecheckRequestedAt(): ?\DateTimeImmutable { return $this->recheckRequestedAt; }
+
+    public function requestReview(\DateTimeImmutable $now, \DateTimeImmutable $due): void
+    {
+        $this->recheckRequestedAt = $now;
+        $this->settleAfter = $due;
+        $this->stateHash = bin2hex(random_bytes(16));
+        $this->status = self::STATUS_QUEUED;
+        $this->analyzeAttempts = 0;
+        $this->verdict = null;
+        $this->missing = $this->redFlags = null;
+        $this->decidedAt = $this->remindedAt = null;
+    }
 
     public function __construct()
     {

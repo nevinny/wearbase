@@ -23,6 +23,7 @@ class BrandDatapoint
 {
     use Created;
 
+    public const TYPE_PROFILE = 'brand_profile'; // Только владелец, без публичного голосования.
     public const TYPE_CONTACT = 'brand_contact'; // скаляры Brand: field=phone|email|address
     public const TYPE_LINK    = 'brand_link';    // field=url
     public const TYPE_STORE   = 'brand_store';   // field=address|phone|workhours

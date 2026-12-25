@@ -7,6 +7,9 @@ namespace App\Tests\Controller\Api;
 use App\Entity\Brand;
 use App\Entity\BrandLink;
 use App\Entity\BrandModeration;
+use App\Entity\Product;
+use App\Entity\ProductVariant;
+use App\Repository\ProductRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -19,6 +22,81 @@ class BrandModerationApiTest extends WebTestCase
 {
     private const TOKEN  = 'test-agent-token';
     private const SECRET = 'test-agent-secret';
+
+    public function testOwnerChangesCoalesceAndRejectStaleResponses(): void
+    {
+        $client = self::createClient();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        [$user, $brand] = \App\Tests\Controller\UserFactory::brandOwnerWithBrand(self::getContainer(), 'debounce');
+        $review = (new BrandModeration())->setBrand($brand)->setStatus('reviewed');
+        $em->persist($review);
+        $em->flush();
+        $brand->setCity('Москва');
+        $em->flush();
+        self::assertNull($review->getStateHash());
+        $client->loginUser($user);
+        for ($i = 0; $i < 10; ++$i) {
+            $brand->setDescription('Изменение '.$i);
+            $em->flush();
+            $hashes[] = $review->getStateHash();
+        }
+        self::assertCount(10, array_unique($hashes));
+        $queue = fn () => array_filter($em->getRepository(BrandModeration::class)->findQueued(100),
+            fn ($m) => $m->getId() === $review->getId());
+        self::assertCount(0, $queue());
+        $em->getConnection()->update('brand_moderation', ['settle_after' => null], ['id' => $review->getId()]);
+        $em->clear();
+        self::assertCount(1, $queue());
+        $client->getCookieJar()->clear();
+        $payload = fn ($hash) => json_encode(['slug' => $brand->getSlug(), 'state_hash' => $hash, 'verdict' => 'publish'], JSON_THROW_ON_ERROR);
+        $this->postVerdict($client, $payload($hashes[0]));
+        self::assertResponseStatusCodeSame(409);
+        $this->postVerdict($client, $payload(end($hashes)));
+        self::assertResponseIsSuccessful();
+        $this->postVerdict($client, $payload(end($hashes)));
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame(1, $em->getConnection()->fetchOne('SELECT analyze_attempts FROM brand_moderation WHERE id=?', [$review->getId()]));
+    }
+
+    public function testPricesAreCountedOncePerProductRegardlessOfStock(): void
+    {
+        $client = self::createClient();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $expected = [];
+        // Обезличенный срез 24.12 и отдельные граничные случаи.
+        $cases = [
+            [1, null, 'active', 1], [8, null, 'active', 8],
+            [1, null, 'active', 1], [1, null, 'active', 1],
+            [1, null, null, 0], [1, 0, null, 0],
+            [1, null, 'disabled', 0], [1, 100, null, 1],
+        ];
+        foreach ($cases as $index => [$count, $basePrice, $variantStatus, $total]) {
+            $brand = (new Brand())->setTitle("Price $index")->setSlug("price-check-$index");
+            $em->persist($brand);
+            $em->persist((new BrandModeration())->setBrand($brand)->setStatus('reviewed'));
+            for ($i = 0; $i < $count; ++$i) {
+                $product = (new Product())->setTitle("Item $i")->setSlug("item-$i")->setBrand($brand)
+                    ->setPrice($basePrice);
+                $em->persist($product);
+                if ($variantStatus !== null) {
+                    foreach (['100', '200'] as $price) {
+                        $em->persist((new ProductVariant())->setProduct($product)->setPrice($price)
+                            ->setStatus($variantStatus)->setStockQty(0));
+                    }
+                }
+            }
+            $em->flush();
+            $expected[$brand->getId()] = $total;
+        }
+        $counts = self::getContainer()->get(ProductRepository::class)->pricedCounts(array_keys($expected));
+        self::assertEquals(array_filter($expected), $counts);
+        foreach ($expected as $id => $count) {
+            $client->request('GET', '/api/v1/moderation/queue?id='.$id, [], [], ['HTTP_X_AGENT_TOKEN' => self::TOKEN]);
+            self::assertResponseIsSuccessful();
+            $data = json_decode($client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame($count > 0, $data['items'][0]['has_priced_product']);
+        }
+    }
 
     public function testQueueWithoutTokenReturns401(): void
     {

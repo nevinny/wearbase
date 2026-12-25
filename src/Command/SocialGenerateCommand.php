@@ -13,6 +13,7 @@ use App\Service\Social\CardImageRenderer;
 use App\Service\Social\GallerySlideRenderer;
 use App\Service\Social\MediaRenderer;
 use App\Service\Social\ReelsSlideshowRenderer;
+use App\Service\Social\ReelsSource;
 use App\Service\Social\SlideScript;
 use App\Service\Social\SlideScriptComposer;
 use App\Service\Social\SocialRubrics;
@@ -43,6 +44,7 @@ class SocialGenerateCommand extends Command
         private readonly ReelsSlideshowRenderer $reels,
         private readonly SlideScriptComposer $scripts,
         private readonly ContentValidator $validator,
+        private readonly ReelsSource $source,
     ) {
         parent::__construct();
     }
@@ -50,6 +52,10 @@ class SocialGenerateCommand extends Command
     protected function configure(): void
     {
         $this
+            ->addOption('self-register', null, InputOption::VALUE_NONE, 'Подготовить черновики по разрешениям владельцев')
+            ->addOption('review-reel', null, InputOption::VALUE_REQUIRED, 'Показать черновик по ID')
+            ->addOption('approve-digest', null, InputOption::VALUE_REQUIRED, 'Подтверждаю факты, качество, права и сроки акций для этой версии')
+            ->addOption('editor', null, InputOption::VALUE_REQUIRED, 'Ответственный редактор')
             ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Сколько постов за прогон', '20')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Не сохранять');
     }
@@ -60,8 +66,66 @@ class SocialGenerateCommand extends Command
         $limit = max(1, (int) $input->getOption('limit'));
         $dryRun = (bool) $input->getOption('dry-run');
 
-        /** @var SocialPost[] $batch */
-        $batch = $this->posts->findBy(['status' => SocialPost::STATUS_PLANNED], ['scheduledAt' => 'ASC'], $limit);
+        if ($id = $input->getOption('review-reel')) {
+            $post = $this->posts->find((int) $id);
+            if (!$post?->getReelsConsentId() || $post->getStatus() !== SocialPost::STATUS_GENERATED || !$this->source->allowed($post)) {
+                $io->error('Нет доступного черновика с действующим разрешением.');
+                return Command::FAILURE;
+            }
+            $digest = $this->source->digest($post);
+            $io->text([$post->getMediaPath(), $post->getCoverPath(), $post->getCaption(), $digest,
+                'Проверьте факты, качество, права и актуальность акций. Для подтверждения укажите --approve-digest и --editor.']);
+            if (!$dryRun && $input->getOption('approve-digest') !== null) {
+                if (!hash_equals($digest, $input->getOption('approve-digest')) || !trim((string) $input->getOption('editor'))) {
+                    return Command::FAILURE;
+                }
+                $post->approveReel($input->getOption('editor'), $digest);
+                $this->em->flush();
+            }
+
+            return Command::SUCCESS;
+        }
+        $grants = [];
+        if ($input->getOption('self-register')) {
+            $batch = [];
+            $channels = $this->em->getRepository(SocialChannel::class)->findBy([
+                'platform' => SocialChannel::PLATFORM_IG, 'enabled' => true, 'egressHost' => SocialChannel::HOST_MAC,
+                'publishVia' => SocialChannel::VIA_LOCAL,
+            ]);
+            foreach ($this->source->available() as $item) {
+                $brand = $this->em->getRepository(Brand::class)->findOneBy(['mirrorProdId' => $item['prod_id']]);
+                if (!$brand?->isPublished() || $brand->isMerged() || $brand->isClosed()) {
+                    continue;
+                }
+                foreach ($channels as $channel) {
+                    if ($this->posts->findOneBy(['channel' => $channel, 'reelsConsentId' => $item['consent_id']])) {
+                        continue;
+                    }
+                    $post = (new SocialPost())->setChannel($channel)->setBrand($brand)->setRubric('brand_reels');
+                    $post->requestReview($item['consent_id']);
+                    if (!$this->source->allowed($post, [$item])) {
+                        continue;
+                    }
+                    $io->text('Кандидат на просмотр — '.$brand->getTitle());
+                    if ($dryRun) {
+                        continue;
+                    }
+                    $this->em->persist($post);
+                    $grants[$item['consent_id']] = $item;
+                    $batch[] = $post;
+                    if (count($batch) >= $limit) {
+                        break 2;
+                    }
+                }
+            }
+            if ($dryRun) {
+                return Command::SUCCESS;
+            }
+            $this->em->flush();
+        } else {
+            /** @var SocialPost[] $batch */
+            $batch = $this->posts->findBy(['status' => SocialPost::STATUS_PLANNED], ['scheduledAt' => 'ASC'], $limit);
+        }
         if ($batch === []) {
             $io->text('Нет planned-постов.');
             return Command::SUCCESS;
@@ -87,11 +151,19 @@ class SocialGenerateCommand extends Command
                 // вперёд» + «Дальше — в ролике/карусели.») — без этого пришлось бы либо пересчитывать
                 // hookA заново в CaptionGenerator (риск разойтись с реальным сценарием), либо звать
                 // LLM за фактами дважды.
-                $galleryScript = $this->prepareGalleryScript($post, $def);
-
-                $this->captions->compose($post, $def);
-                // Все подписи теперь пишет LLM (ядро — на привязанных фактах, бренд — из описания).
-                $post->setAiGenerated(true);
+                $consent = $post->getReelsConsentId();
+                if (!$consent && $post->getRubric() === 'brand_reels' && $post->getBrand()?->getMirrorProdId()) {
+                    $this->hold($post, 'Нужно отдельное разрешение на ролик.');
+                    ++$held;
+                    continue;
+                }
+                $galleryScript = $this->prepareGalleryScript($post, $def, $grants[$consent] ?? null);
+                if ($consent) {
+                    $post->setCaption('Знакомьтесь с «'.$post->getBrand()->getTitle().'». Фотографии для этой подборки выбрал сам бренд.');
+                } else {
+                    $this->captions->compose($post, $def);
+                    $post->setAiGenerated(true);
+                }
                 $post->setGenerateAttempts($post->getGenerateAttempts() + 1);
 
                 // Карусель и Reels строятся из фото бренда, а не из сгенерированной картинки.
@@ -145,7 +217,14 @@ class SocialGenerateCommand extends Command
                     continue;
                 }
 
-                $post->setStatus(SocialPost::STATUS_SCHEDULED);
+                if ($consent && (!$post->getCoverPath() || $post->getSlideCount() !== count($grants[$consent]['materials']))) {
+                    throw new \RuntimeException('Неполный комплект кадров или отсутствует обложка.');
+                }
+                $post->setStatus($consent ? SocialPost::STATUS_GENERATED : SocialPost::STATUS_SCHEDULED);
+                if ($consent) {
+                    $io->text('Готов к проверке --review-reel='.$post->getId());
+                    continue;
+                }
                 $post->setLastError(null);
                 $ok++;
             } catch (\Throwable $e) {
@@ -175,7 +254,7 @@ class SocialGenerateCommand extends Command
      * @return array{sources: list<string>, script: SlideScript}|null null — нечего рендерить
      *         (нет бренда/фото), qaReason() ниже уведёт такой пост в held
      */
-    private function prepareGalleryScript(SocialPost $post, array $def): ?array
+    private function prepareGalleryScript(SocialPost $post, array $def, ?array $grant): ?array
     {
         if (!in_array($def['media'], [SocialPost::MEDIA_CAROUSEL, SocialPost::MEDIA_REELS], true)) {
             return null;
@@ -186,12 +265,12 @@ class SocialGenerateCommand extends Command
             return null;
         }
 
-        $sources = $this->gallery->paths($brand);
+        $sources = $post->getReelsConsentId() ? $this->gallery->selected($this->source, $grant) : $this->gallery->paths($brand);
         if ($sources === []) {
             return null;
         }
 
-        $script = $this->resolveScript($brand, count($sources) + 1, $this->durationsProfileFor($post));
+        $script = $grant ? $this->scripts->introduction($brand) : $this->resolveScript($brand, count($sources) + 1, $this->durationsProfileFor($post));
         $post->setScriptKey($script->scriptKey);
         $post->setScriptJson(json_encode($script->toArray(), JSON_UNESCAPED_UNICODE));
 

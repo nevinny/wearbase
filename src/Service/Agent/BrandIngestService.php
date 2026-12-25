@@ -3,9 +3,14 @@
 namespace App\Service\Agent;
 
 use App\Entity\Brand;
+use App\Entity\BrandDatapoint;
+use App\Entity\BrandAttribute;
 use App\Entity\BrandFaq;
 use App\Entity\BrandKeyword;
 use App\Entity\BrandLink;
+use App\Entity\BrandModeration;
+use App\Service\Support\PublicSource;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use App\Entity\BrandStore;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
@@ -26,7 +31,35 @@ class BrandIngestService
         private readonly EntityManagerInterface $em,
         private readonly string $projectDir,
         private readonly \App\Service\BrandLinkGraphService $linkGraph,
+        #[Autowire('%env(int:ONBOARDING_SUGGESTION_TTL)%')]
+        private readonly int $suggestionTtl,
     ) {
+    }
+
+    public function stageSuggestions(BrandModeration $review, array $rows): void
+    {
+        $previous = $review->getSuggestions();
+        $draft = array_filter($previous, static fn (array $row) => isset($row['decision']));
+        $sources = array_column($review->getEvidence() ?? [], 'url');
+        if ($review->getIdentityMatch() === 'confirmed') {
+            foreach ($rows as $row) {
+                $field = $row['field'] ?? '';
+                $value = $row['value'] ?? null;
+                $source = $row['source'] ?? null;
+                if (!in_array($field, ['description', 'city', 'address', 'phone', 'email', 'foundingYear', 'logo', 'link', 'category', 'style', 'collection'], true)
+                    || !is_string($value) || trim($value) === '' || !is_string($source)
+                    || !in_array($source, $sources, true) || !PublicSource::allows($source)
+                    || (in_array($field, ['logo', 'link'], true) && !PublicSource::allows($value))) {
+                    continue;
+                }
+                $id = hash('sha256', $field . "\0" . $value . "\0" . $source);
+                $draft[$id] ??= compact('field', 'value', 'source') + [
+                    'review' => ($row['review'] ?? true) || $review->getControlProof() !== 'confirmed',
+                    'expires' => $previous[$id]['expires'] ?? time() + $this->suggestionTtl,
+                ];
+            }
+        }
+        $review->setSuggestions($draft);
     }
 
     /**
@@ -42,7 +75,10 @@ class BrandIngestService
 
         return $this->em->wrapInTransaction(function () use ($payload, $slug): array {
             /** @var Brand|null $brand */
-            $brand = $this->em->getRepository(Brand::class)->findOneBy(['slug' => $slug]);
+            $brand = $this->em->getRepository(Brand::class)->createQueryBuilder('b')
+                ->where('b.slug = :slug')->setParameter('slug', $slug)->getQuery()
+                ->setLockMode(\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE)
+                ->setHint(\Doctrine\ORM\Query::HINT_REFRESH, true)->getOneOrNullResult();
             $isNew = $brand === null;
 
             $version = (int) ($payload['agent_sync_version'] ?? 1);
@@ -55,18 +91,19 @@ class BrandIngestService
                 $this->em->persist($brand);
             }
 
-            $brand->setTitle((string) $payload['title'])
-                ->setAgentSyncVersion($version);
+            $dpRepo = $this->em->getRepository(BrandDatapoint::class);
+            $brand->setAgentSyncVersion($version);
 
             // Скалярные поля — только присланные (не затираем не-присланное null'ами).
             foreach ([
+                'title'        => 'setTitle',
                 'city'         => 'setCity',
                 'country'      => 'setCountry',
                 'foundingYear' => 'setFoundingYear',
                 'description'  => 'setDescription',
                 'anons'        => 'setAnons',
             ] as $key => $setter) {
-                if (array_key_exists($key, $payload)) {
+                if (array_key_exists($key, $payload) && !$dpRepo->isOwnerProvenance($brand, BrandDatapoint::TYPE_PROFILE, null, $key)) {
                     $brand->{$setter}($payload[$key] !== null ? (string) $payload[$key] : null);
                 }
             }
@@ -105,9 +142,6 @@ class BrandIngestService
             // Owner-guard: поля с provenance=owner (правка владельца через ЛК) НЕ затираем
             // ре-обогащением — guard независим от agent_sync_version (owner-правки на проде
             // версию не бампают). Дизайн: tasktracker «краудсорс-валидация».
-            /** @var \App\Repository\BrandDatapointRepository $dpRepo */
-            $dpRepo = $this->em->getRepository(\App\Entity\BrandDatapoint::class);
-
             $contacts = $payload['contacts'] ?? [];
             foreach (['email' => 'setEmail', 'phone' => 'setPhone', 'address' => 'setAddress'] as $key => $setter) {
                 if (isset($contacts[$key])
@@ -116,7 +150,8 @@ class BrandIngestService
                 }
             }
 
-            if (isset($payload['logo']['filename'], $payload['logo']['content_base64'])) {
+            if (isset($payload['logo']['filename'], $payload['logo']['content_base64'])
+                && !$dpRepo->isOwnerProvenance($brand, BrandDatapoint::TYPE_PROFILE, null, 'logo')) {
                 $this->applyLogo($brand, (string) $payload['logo']['filename'], (string) $payload['logo']['content_base64']);
             }
 
@@ -305,17 +340,23 @@ class BrandIngestService
     private function replaceAttributes(Brand $brand, array $rows): void
     {
         // Атрибуты, подтверждённые/правленные на проде (голоса), не затираем ре-доставкой.
-        $this->em->getRepository(\App\Entity\BrandAttribute::class)->deleteEnrichmentForBrand($brand);
+        $attributes = $this->em->getRepository(BrandAttribute::class);
+        $attributes->deleteEnrichmentForBrand($brand);
+        $seen = [];
         foreach (array_slice($rows, 0, 80) as $row) {
             $name  = trim((string) ($row['name'] ?? ''));
             $value = trim((string) ($row['value'] ?? ''));
             if ($name === '' || $value === '') {
                 continue;
             }
-            $this->em->persist((new \App\Entity\BrandAttribute())
-                ->setBrand($brand)
-                ->setName(mb_substr($name, 0, 40))
-                ->setValue(mb_substr($value, 0, 255)));
+            $name = mb_substr($name, 0, 40);
+            $value = mb_substr($value, 0, 255);
+            $key = mb_strtolower($name . "\0" . $value);
+            if (isset($seen[$key]) || $attributes->findOneBy(compact('brand', 'name', 'value'))) {
+                continue;
+            }
+            $seen[$key] = true;
+            $this->em->persist((new BrandAttribute())->setBrand($brand)->setName($name)->setValue($value));
         }
     }
 
@@ -347,16 +388,18 @@ class BrandIngestService
     {
         /** @var \App\Repository\BrandDatapointRepository $dpRepo */
         $dpRepo = $this->em->getRepository(\App\Entity\BrandDatapoint::class);
-        foreach ($brand->getLinks() as $existing) {
+        $protected = [];
+        foreach ($this->em->getRepository(BrandLink::class)->findBy(['brand' => $brand]) as $existing) {
             // Ссылку, внесённую/подтверждённую владельцем, ре-обогащение не трогает.
-            if ($dpRepo->isOwnerProvenance($brand, \App\Entity\BrandDatapoint::TYPE_LINK, $existing->getId(), 'url')) {
+            if ($dpRepo->isOwnerProvenance($brand, \App\Entity\BrandDatapoint::TYPE_LINK, $existing->getId(), 'url') || $existing->getStatus() === Statuses::Deleted) {
+                $protected[mb_strtolower(rtrim((string) $existing->getLinkUrl(), '/'))] = true;
                 continue;
             }
             $this->em->remove($existing);
         }
         foreach (array_slice($rows, 0, 20) as $row) {
             $url = trim((string) ($row['url'] ?? ''));
-            if ($url === '' || !str_starts_with($url, 'http')) {
+            if ($url === '' || !str_starts_with($url, 'http') || isset($protected[mb_strtolower(rtrim($url, '/'))])) {
                 continue;
             }
             $type = isset($row['type']) ? mb_substr((string) $row['type'], 0, 32) : 'other';

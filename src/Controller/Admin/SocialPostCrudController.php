@@ -56,7 +56,7 @@ class SocialPostCrudController extends AbstractCrudController
     {
         $approve = Action::new('approve', 'Одобрить', 'fa fa-check')
             ->linkToCrudAction('approve')
-            ->displayIf(static fn (SocialPost $p): bool => $p->getStatus() === SocialPost::STATUS_HELD);
+            ->displayIf(static fn (SocialPost $p): bool => !$p->getReelsConsentId() && $p->getStatus() === SocialPost::STATUS_HELD);
 
         return $actions
             ->add(Crud::PAGE_INDEX, $approve)
@@ -85,7 +85,7 @@ class SocialPostCrudController extends AbstractCrudController
         /** @var SocialPost $post */
         $post = $context->getEntity()->getInstance();
 
-        if ($post->getStatus() === SocialPost::STATUS_HELD && trim((string) $post->getCaption()) !== '') {
+        if (!$post->getReelsConsentId() && $post->getStatus() === SocialPost::STATUS_HELD && trim((string) $post->getCaption()) !== '') {
             $post->setStatus(SocialPost::STATUS_SCHEDULED)->setLastError(null);
             if ($post->getScheduledAt() === null) {
                 $post->setScheduledAt(new \DateTime());

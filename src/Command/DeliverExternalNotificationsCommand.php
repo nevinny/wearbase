@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Entity\ExternalNotificationOutbox;
+use App\Entity\BrandModeration;
+use App\Entity\Brand;
+use App\Entity\BrandUser;
+use App\Service\Moderation\ModerationOwnerNotifier;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use App\Entity\Notification;
 use App\Notification\EmailNotifier;
 use App\Notification\TelegramNotifier;
@@ -28,6 +33,8 @@ class DeliverExternalNotificationsCommand extends Command
         private readonly TelegramNotifier $telegram,
         private readonly WebPushPublisherInterface $webPush,
         private readonly EntityManagerInterface $em,
+        private readonly ?ModerationOwnerNotifier $owners = null,
+        #[Autowire('%env(int:OWNER_REMINDER_WINDOW_HOURS)%')] private readonly ?int $window = null,
     ) {
         parent::__construct();
     }
@@ -56,17 +63,26 @@ class DeliverExternalNotificationsCommand extends Command
                 break;
             }
 
+            $review = null;
+            $reminder = preg_match('/^onboarding:(\d+):(\d+):(\w+):/', $message->getDedupeKey(), $parts);
             try {
-                if (!$this->isStillEnabled($message)) {
+                if ($reminder) {
+                    $review = $this->em->find(BrandModeration::class, (int) $parts[1]);
+                }
+                if (!$this->isStillEnabled($message)
+                    || ($reminder && !$this->isCurrentReminder($message, $review, (int) $parts[2], $parts[3], $now))) {
                     $message->markSent($now);
                     $ok = true;
                 } else {
                     $ok = $this->deliver($message);
-                    $ok ? $message->markSent($now) : $message->retry($now, 'Notifier returned false');
+                    $ok ? $message->markSent($now) : $message->retry($now, 'Notifier returned false', $reminder ? 1 : ExternalNotificationOutbox::MAX_ATTEMPTS);
                 }
             } catch (\Throwable $e) {
                 $ok = false;
-                $message->retry($now, $e->getMessage());
+                $message->retry($now, $e->getMessage(), $reminder ? 1 : ExternalNotificationOutbox::MAX_ATTEMPTS);
+            }
+            if (!$ok && $review && $message->getChannel() === Notification::CHANNEL_EMAIL) {
+                $review->setOwnerReminderHour(null);
             }
             $this->em->flush();
             $ok ? ++$sent : ++$retried;
@@ -76,8 +92,35 @@ class DeliverExternalNotificationsCommand extends Command
         return Command::SUCCESS;
     }
 
+    private function isCurrentReminder(ExternalNotificationOutbox $message, ?BrandModeration $review, int $hour, string $field, \DateTimeImmutable $now): bool
+    {
+        if (!$review || !$this->window || $review->getCreatedAt()->modify('+'.($hour + $this->window).' hours') <= $now) {
+            return false;
+        }
+        $this->em->refresh($review);
+        $this->em->refresh($message->getRecipient());
+        $action = $this->owners?->reminderAction($review);
+        if (!$action || $action[0] !== $message->getRecipient() || $action[1] !== $field || $review->getOwnerReminderHour() !== $hour) {
+            return false;
+        }
+        $payload = $message->getPayload();
+
+        return $message->getChannel() !== Notification::CHANNEL_EMAIL
+            || ($payload['to'] === $action[0]->getEmail()
+                && ($field !== 'verify' || str_contains($payload['html'], $action[0]->getEmailVerificationToken())));
+    }
+
     private function isStillEnabled(ExternalNotificationOutbox $message): bool
     {
+        if (preg_match('/^brand_published:(\d+):/', $message->getDedupeKey(), $matches)) {
+            $brand = $this->em->find(Brand::class, (int) $matches[1]);
+            $owner = $message->getRecipient();
+            if (!$brand || !$brand->isPublished() || $brand->isMerged()
+                || !$this->em->getRepository(BrandUser::class)->findOneBy(['brand' => $brand, 'user' => $owner, 'role' => BrandUser::ROLE_OWNER])?->isAccepted()
+                || ($message->getChannel() === Notification::CHANNEL_EMAIL && $message->getPayload()['to'] !== $owner->getEmail())) {
+                return false;
+            }
+        }
         $settings = $this->settings->findOneBy([
             'user' => $message->getRecipient(),
             'eventType' => $message->getNotificationType(),

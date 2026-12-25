@@ -21,7 +21,8 @@ class PublishTickJitterTest extends TestCase
 
         $result = $jitter->evaluate($now, null, static fn () => ['n' => 3]);
 
-        self::assertFalse($result['publish'], 'публикация решается сразу только если случайная задержка выпала 0');
+        self::assertSame($now->getTimestamp() === $result['state']['publish_at'], $result['publish']);
+        self::assertSame($result['publish'], $result['state']['done']);
         self::assertSame('2026-08-30 09', $result['state']['hour']);
         self::assertSame(3, $result['state']['n']);
 
@@ -29,6 +30,16 @@ class PublishTickJitterTest extends TestCase
         $hourEnd   = $this->at('2026-08-30 09:45:00')->getTimestamp();
         self::assertGreaterThanOrEqual($hourStart, $result['state']['publish_at'], 'намеченная минута не раньше начала часа');
         self::assertLessThanOrEqual($hourEnd, $result['state']['publish_at'], 'намеченная минута в пределах 45 мин (MAX_DELAY_SECONDS)');
+    }
+
+    public function testZeroDelayPublishesOnceAtTheHourBoundary(): void
+    {
+        $jitter = new PublishTickJitter();
+        $now = $this->at('2026-08-30 09:00:00');
+        $first = $jitter->evaluate($now, null, static fn () => ['publish_at' => $now->getTimestamp()]);
+
+        self::assertTrue($first['publish']);
+        self::assertFalse($jitter->evaluate($now, $first['state'], static fn () => self::fail())['publish']);
     }
 
     public function testDoesNotPublishBeforeScheduledMinute(): void

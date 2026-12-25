@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Entity\Brand;
+use App\Entity\BrandLink;
+use App\Service\Support\PublicSource;
 use App\Entity\BrandSourceUrl;
 use App\Notification\AdminNotifier;
 use App\Service\BrandActionSigner;
@@ -12,6 +14,8 @@ use App\Service\BrandSourceFinder;
 use App\Service\BraveSearchClient;
 use App\Service\Discovery\DiscoveredUrl;
 use App\Service\Moderation\ApplicationMatcher;
+use App\Service\Moderation\SelfRegistrationMirror;
+use App\Service\Moderation\ModerationPolicy;
 use App\Service\NearDuplicateDetector;
 use App\Service\SearxClient;
 use App\Service\SearxUnavailableException;
@@ -92,7 +96,7 @@ class ModerateTickCommand extends Command
     // классификатора сюда НЕ попадают: почти любая внутренняя ссылка сайта классифицируется
     // как 'website' по умолчанию — это не сигнал соцсети, а сайт уже добавлен отдельно
     // (buildLinksPayload).
-    private const CANDIDATE_LINK_TYPES = ['instagram', 'vk', 'telegram', 'youtube', 'tiktok', 'marketplace'];
+    private const CANDIDATE_LINK_TYPES = [...ModerationPolicy::SOCIAL_TYPES, 'marketplace'];
     private const MAX_SOCIAL_LINKS = 6;
 
     public function __construct(
@@ -113,6 +117,7 @@ class ModerateTickCommand extends Command
         private readonly ?string $apiSecret,
         #[Autowire('%kernel.project_dir%')]
         private readonly string $projectDir,
+        private readonly SelfRegistrationMirror $mirror,
     ) {
         parent::__construct();
     }
@@ -253,17 +258,29 @@ class ModerateTickCommand extends Command
             return false;
         }
 
+        $mirror = !empty($item['self_register']) ? $this->mirror->sync($item, $dryRun) : null;
+        if (!empty($item['self_register']) && !$mirror && !$dryRun) {
+            $io->warning('Конфликт идентификаторов или закрытая карточка, требуется ручная сверка.');
+            return false;
+        }
         $brandStub = (new Brand())->setTitle($title)->setSlug($slug !== '' ? $slug : 'stub')->setCity((string) ($item['city'] ?? ''));
 
         // Поиск (SearXNG+Yandex) недоступен целиком — не скипаем бренд: probeDomainCandidates()
         // (зонд {slug}.ru/.com и домена из email) и discoverByContacts() (её searchAnyEngine уже
         // сам глотает сбои движков) ниже работают без поиска. Вердикт постится ВСЕГДА, только с
         // пометкой $searchDown в summary/TG — человек видит, что анализ был неполным.
+        $provided = null;
+        foreach ($item['sources'] ?? [] as $url) {
+            if (is_string($url) && PublicSource::allows($url) && LinkTypeClassifier::classify($url) === 'website') {
+                $brandStub->addLink((new BrandLink())->setLinkUrl($url));
+                $provided ??= new DiscoveredUrl($url, BrandSourceUrl::TYPE_OWN_SITE, 1, 1.0, true);
+            }
+        }
         $searchDown = false;
         try {
-            $discovered = $this->sourceFinder->discoverTiered($brandStub, 20);
+            $discovered = $this->sourceFinder->discoverTiered($brandStub, 20, true);
         } catch (SearxUnavailableException) {
-            $discovered = [];
+            $discovered = $provided ? [$provided] : [];
             $searchDown = true;
         }
 
@@ -315,7 +332,7 @@ class ModerateTickCommand extends Command
         [$missing, $checklistFlags] = $this->checklist($item, $links);
         $redFlags = array_merge($siteFlags, $checklistFlags, $this->duplicateFlags($title, $ownSite, $slug));
 
-        [$nicheStatus, $originStatus, $note] = $this->classifyOnMacIfMirrored($slug);
+        [$nicheStatus, $originStatus, $note] = $this->classifyOnMacIfMirrored($mirror, $dryRun);
         $verdict = $this->decideVerdict($match, $redFlags, $nicheStatus, $originStatus, $missing);
         if (!empty($item['owner_email']) && empty($item['owner_email_verified'])) {
             $note .= '. Владелец ещё не подтвердил почту';
@@ -341,8 +358,15 @@ class ModerateTickCommand extends Command
             return false;
         }
 
-        $this->postVerdict($slug, $match, $redFlags, $missing, $summary, $nicheStatus, $originStatus, $verdict, $links);
+        if ($item['self_register'] ?? false) {
+            $item['suggestions'] = $this->matcher->suggestions($match, $pages, $links);
+            $links = [];
+        }
+        $handled = $this->postVerdict($slug, $match, $redFlags, $missing, $summary, $nicheStatus, $originStatus, $verdict, $links, $item);
 
+        if ($handled) {
+            return true;
+        }
         try {
             $this->notifier->sendWithButtons($tgText, $this->signedButtons((int) $item['brand_id']));
         } catch (\Throwable $e) {
@@ -363,7 +387,7 @@ class ModerateTickCommand extends Command
             return [[], null, []];
         }
 
-        $main = $this->scraper->fetch($ownSite->url);
+        $main = $this->scraper->fetch($ownSite->url, true);
         if ($main === null || $main['html'] === '') {
             return [[], null, $isSlugGuess ? [] : ['site_unreachable:' . $ownSite->url]];
         }
@@ -372,11 +396,11 @@ class ModerateTickCommand extends Command
         $officialDomain = $this->hostOf($ownSite->url);
 
         $subUrls = array_values(array_filter(
-            $this->scraper->discoverSitePages($ownSite->url, 60),
-            static fn (string $u): bool => (bool) preg_match('~contact|kontakt|about|o-nas|company|kontakty~i', $u),
+            $this->scraper->extractLinks($main['html'], $main['url']),
+            fn (string $u): bool => $this->hostOf($u) === $officialDomain && (bool) preg_match('~contact|kontakt|about|o-nas|company|kontakty~i', $u),
         ));
         foreach (array_slice($subUrls, 0, 5) as $u) {
-            $p = $this->scraper->fetch($u);
+            $p = $this->scraper->fetch($u, true);
             if ($p !== null && $p['html'] !== '') {
                 $pages[] = ['url' => $p['url'], 'html' => $p['html']];
             }
@@ -433,17 +457,12 @@ class ModerateTickCommand extends Command
                 }
                 $type = LinkTypeClassifier::classify($url);
                 if (in_array($type, self::CANDIDATE_LINK_TYPES, true)) {
-                    $found[$url] = $type;
+                    $found[$url] = ['link_type' => $type, 'link_url' => $url, 'source' => $page['url']];
                 }
             }
         }
 
-        $links = [];
-        foreach ($found as $url => $type) {
-            $links[] = ['link_type' => $type, 'link_url' => $url];
-        }
-
-        return $links;
+        return array_values($found);
     }
 
     /**
@@ -481,7 +500,7 @@ class ModerateTickCommand extends Command
                 if ($url === '') {
                     continue;
                 }
-                $page = $this->scraper->fetch($url);
+                $page = $this->scraper->fetch($url, true);
                 if ($page === null || $page['html'] === '') {
                     continue;
                 }
@@ -571,7 +590,7 @@ class ModerateTickCommand extends Command
         $address = $item['address'] ?? null;
 
         foreach ($this->guessDomainCandidates($title, $email) as $url) {
-            $page = $this->scraper->fetch($url);
+            $page = $this->scraper->fetch($url, true);
             if ($page === null || $page['html'] === '') {
                 continue;
             }
@@ -664,22 +683,16 @@ class ModerateTickCommand extends Command
     /** @return array{0:string[],1:string[]} [missing, red_flags] */
     private function checklist(array $item, array $newLinks = []): array
     {
-        $missing = [];
-        if (empty($item['logo'])) {
-            $missing[] = 'logo';
+        $official = !empty($item['has_official_link']);
+        foreach ($newLinks as $link) {
+            $official = $official || ModerationPolicy::officialLink($link['link_type'], $link['link_url']);
         }
+        $missing = ModerationPolicy::missingFields($item['logo'] ?? null, $item['description'] ?? null, $official);
         if (empty($item['has_priced_product'])) {
             $missing[] = 'price';
         }
         if (empty($item['founding_year'])) {
             $missing[] = 'founding_year';
-        }
-        if (trim((string) ($item['description'] ?? '')) === '') {
-            $missing[] = 'description';
-        }
-        $noLinks = $newLinks === [] && (int) ($item['link_count'] ?? 0) === 0;
-        if ($noLinks) {
-            $missing[] = 'links';
         }
 
         $flags = [];
@@ -689,7 +702,7 @@ class ModerateTickCommand extends Command
         if ((int) ($item['product_count'] ?? 0) > 0 && empty($item['has_priced_product'])) {
             $flags[] = 'product_without_price';
         }
-        if ($noLinks) {
+        if (!$official) {
             $flags[] = 'no_links';
         }
         if (trim((string) ($item['description'] ?? '')) === '' && trim((string) ($item['anons'] ?? '')) === '' && (int) ($item['product_count'] ?? 0) === 0) {
@@ -731,25 +744,15 @@ class ModerateTickCommand extends Command
         return $flags;
     }
 
-    /**
-     * Ниша/происхождение работают по Mac-БД (app:brand:niche-check/origin-check) — self-reg
-     * бренды живут только на проде, поэтому почти всегда зеркалированной копии на Mac нет и
-     * поля остаются null (зеркалирование — этап 2, здесь НЕ делаем).
-     *
-     * @return array{0:?string,1:?string,2:string}
-     */
-    private function classifyOnMacIfMirrored(string $slug): array
+    /** @return array{0:?string,1:?string,2:string} */
+    private function classifyOnMacIfMirrored(?Brand $brand, bool $dryRun): array
     {
-        if ($slug === '') {
-            return [null, null, 'ниша/происхождение: пустой slug — пропущено'];
-        }
-        $brand = $this->em->getRepository(Brand::class)->findOneBy(['slug' => $slug]);
-        if ($brand === null) {
-            return [null, null, 'ниша/происхождение: бренд не зеркалирован на Mac — не определены (этап 2)'];
+        if (!$brand) {
+            return [null, null, 'нет подтверждённой локальной копии'];
         }
 
         $app = $this->getApplication();
-        if ($app !== null) {
+        if (!$dryRun && $app !== null) {
             $app->find('app:brand:niche-check')->run(new ArrayInput(['--id' => $brand->getId(), '--force' => true]), new NullOutput());
             $app->find('app:brand:origin-check')->run(new ArrayInput(['--id' => $brand->getId(), '--force' => true]), new NullOutput());
             $this->em->refresh($brand);
@@ -776,13 +779,8 @@ class ModerateTickCommand extends Command
         if ($nicheStatus === 'off' || in_array($originStatus, ['foreign', 'unknown'], true)) {
             return 'reject';
         }
-        // Рекомендация для модератора. Год основания справочный, контроль владельца проверяется отдельно.
-        if ($redFlags !== [] || $match['identity_match'] !== 'confirmed' || $nicheStatus !== 'in'
-            || $originStatus !== 'ru' || array_diff($missing, ['founding_year']) !== []) {
-            return 'request_changes';
-        }
-
-        return 'publish';
+        return ModerationPolicy::catalogBlockers($match['identity_match'], $nicheStatus, $originStatus, $missing, $redFlags)
+            ? 'request_changes' : 'publish';
     }
 
     /** @param string[] $missing @param string[] $redFlags */
@@ -859,8 +857,11 @@ class ModerateTickCommand extends Command
         ?string $originStatus,
         string $verdict,
         array $links,
-    ): void {
+        array $item,
+    ): bool {
         $body = json_encode([
+            'state_hash' => $item['state_hash'] ?? null,
+            'moderation_id' => $item['moderation_id'] ?? null,
             'slug'           => $slug,
             'identity_match' => $match['identity_match'],
             'control_proof'  => $match['control_proof'],
@@ -872,9 +873,10 @@ class ModerateTickCommand extends Command
             'niche_status'   => $nicheStatus,
             'origin_status'  => $originStatus,
             'links'          => $links,
+            'suggestions'    => $item['suggestions'] ?? [],
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
-        $this->httpClient->request('POST', rtrim((string) $this->prodApiUrl, '/') . '/api/v1/moderation/verdict', [
+        $response = $this->httpClient->request('POST', rtrim((string) $this->prodApiUrl, '/') . '/api/v1/moderation/verdict', [
             'headers' => [
                 'Content-Type'  => 'application/json',
                 'X-Agent-Token' => (string) $this->apiToken,
@@ -882,6 +884,8 @@ class ModerateTickCommand extends Command
             ],
             'body'    => $body,
             'timeout' => 20,
-        ]);
+        ])->getContent();
+
+        return json_decode($response, true)['telegram_handled'] ?? false;
     }
 }

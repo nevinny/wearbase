@@ -70,5 +70,32 @@ final class BrandIntakeControllerTest extends WebTestCase
         self::assertSelectorTextContains($key, 'Выслали инструкцию');
         self::assertSelectorTextContains($key, 'Ждёт решения');
         self::assertSelectorNotExists('#lead-' . $other->getId());
+
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $live = $em->find(Brand::class, $brand->getId())->setStatus(Statuses::Active)->setPublishedAt(new \DateTime());
+        $duplicate = (new Brand())->setTitle('Intake duplicate')->setSlug('intake-duplicate')->setStatus(Statuses::Deleted)->setMergedInto($live);
+        $archive = (new BrandModeration())->setBrand($duplicate)->setStatus('archived');
+        $em->persist($duplicate);
+        $em->persist($archive);
+        $em->flush();
+        $em->getConnection()->update('brand_moderation', ['intake_stage' => 'closed'], ['id' => $moderation->getId()]);
+        $client->request('GET', self::PATH . '?stage=closed&focus=incomplete');
+        self::assertSelectorTextContains($key, 'Опубликовано');
+        self::assertSelectorTextContains($key, 'Выслали инструкцию');
+        self::assertSelectorTextContains($key, 'пустой карточки');
+        self::assertSelectorExists($key . ' a[href$="/intake-brand"]');
+        foreach (['mail', 'manual', 'incomplete', 'photos'] as $focus) {
+            self::assertSelectorTextContains('[data-focus="'.$focus.'"]', '· 1');
+        }
+        self::assertSelectorTextContains('[data-focus="reels"]', '· 0');
+        foreach (['duplicates', 'archived'] as $focus) {
+            $client->request('GET', self::PATH . '?focus=' . $focus);
+            self::assertSelectorTextContains('#registration-' . $archive->getId(), 'В архиве');
+            self::assertSelectorNotExists($key);
+        }
+        $db = static::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        foreach ([$archive, $moderation] as $fixture) {
+            $db->delete('brand_moderation', ['id' => $fixture->getId()]);
+        }
     }
 }

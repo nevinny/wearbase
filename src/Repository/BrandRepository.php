@@ -5,6 +5,8 @@ namespace App\Repository;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use App\Entity\Brand;
 use App\Entity\BrandUser;
+use App\Service\KnownHosts;
+use App\Service\Moderation\ApplicationMatcher;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\QueryBuilder;
@@ -118,34 +120,65 @@ class BrandRepository extends ServiceEntityRepository
      * (docs/brand_duplicates.md). Живой = не удалён и не склеен (merged_into IS NULL).
      * Нечёткого сравнения нет намеренно: короткие общие имена гасит чекбокс «Это другой бренд».
      */
-    public function findLiveExactDuplicate(string $title, string $baseSlug): ?Brand
+    public function findLiveExactDuplicate(string $title, string $baseSlug, ?string $url = null, ?string $phone = null): ?Brand
+    {
+        $ids = $this->signupMatches($title, $baseSlug, $url, $phone);
+
+        return count($ids) === 1 ? $this->find($ids[0]) : null;
+    }
+
+    /** @return list<int> Совпадение контакта — повод для проверки, прав оно не даёт. */
+    public function signupMatches(string $title, string $baseSlug, ?string $url, ?string $phone): array
     {
         $norm = self::normalizeTitle($title);
-        if ($norm === '') {
-            return null;
-        }
-
         $first = mb_substr($norm, 0, 1);
-        $rows = $this->createQueryBuilder('b')
-            ->select('b.id, b.title, b.slug')
-            ->where('b.status != :deleted')
-            ->andWhere('b.mergedInto IS NULL')
-            ->andWhere('b.slug = :slug OR b.title LIKE :lower OR b.title LIKE :upper')
+        $qb = $this->createQueryBuilder('b')
+            ->select('b.id, b.title, b.slug, b.phone')
+            ->where('b.status != :deleted AND b.mergedInto IS NULL')
             ->setParameter('deleted', Statuses::Deleted)
-            ->setParameter('slug', $baseSlug)
-            ->setParameter('lower', '%' . mb_strtolower($first) . '%')
-            ->setParameter('upper', '%' . mb_strtoupper($first) . '%')
-            ->orderBy('b.id', 'ASC')
-            ->getQuery()
-            ->getArrayResult();
-
-        foreach ($rows as $row) {
-            if ($row['slug'] === $baseSlug || self::normalizeTitle((string) $row['title']) === $norm) {
-                return $this->find($row['id']);
+            ->orderBy('b.id', 'ASC');
+        $ids = [];
+        $matcher = new ApplicationMatcher();
+        $digits = $matcher->normalizePhone((string) $phone);
+        $contact = self::contactKey((string) $url);
+        if ($contact !== null) {
+            $links = (clone $qb)->select('b.id, l.linkUrl')->join('b.links', 'l')
+                ->andWhere('l.status = :active AND LOWER(l.linkUrl) LIKE :host')
+                ->setParameter('active', Statuses::Active)
+                ->setParameter('host', '%'.explode('/', $contact)[0].'%')->getQuery()->getArrayResult();
+            foreach ($links as $link) {
+                if (self::contactKey((string) $link['linkUrl']) === $contact) {
+                    $ids[$link['id']] = true;
+                }
+            }
+        }
+        $qb->andWhere('b.slug = :slug OR b.title LIKE :lower OR b.title LIKE :upper'
+            . (strlen($digits) === 10 ? ' OR b.phone IS NOT NULL' : ''))
+            ->setParameter('slug', $baseSlug)->setParameter('lower', '%'.mb_strtolower($first).'%')
+            ->setParameter('upper', '%'.mb_strtoupper($first).'%');
+        foreach ($qb->getQuery()->getArrayResult() as $row) {
+            if (($baseSlug !== '' && $row['slug'] === $baseSlug)
+                || ($norm !== '' && self::normalizeTitle((string) $row['title']) === $norm)
+                || (strlen($digits) === 10 && $matcher->normalizePhone((string) $row['phone']) === $digits)) {
+                $ids[$row['id']] = true;
             }
         }
 
-        return null;
+        return array_keys($ids);
+    }
+
+    private static function contactKey(string $url): ?string
+    {
+        $host = preg_replace('/^www\./', '', mb_strtolower(rtrim((string) parse_url($url, PHP_URL_HOST), '.')));
+        if (!$host || KnownHosts::matches($host, KnownHosts::MARKETPLACES)) {
+            return null;
+        }
+        if (KnownHosts::matches($host, KnownHosts::SOCIAL)) {
+            $profile = mb_strtolower(trim((string) parse_url($url, PHP_URL_PATH), '/'));
+            return $profile === '' ? null : $host.'/'.$profile;
+        }
+
+        return $host;
     }
 
     /** Нижний регистр + только буквы/цифры (unicode): «Test-Brand!» → «testbrand». */
@@ -671,7 +704,7 @@ class BrandRepository extends ServiceEntityRepository
         return $this->getEntityManager()->getConnection()->fetchFirstColumn(
             "SELECT b.id FROM brand b
               LEFT JOIN brand_keyword k ON k.brand_id = b.id
-             WHERE b.status = 'new' AND b.publish_pending = 1
+             WHERE b.status = 'new' AND b.publish_pending = 1 AND b.mirror_prod_id IS NULL
                AND (b.niche_status IS NULL OR b.niche_status <> 'off')
                AND (b.origin_status IS NULL OR b.origin_status NOT IN ('foreign', 'unknown'))
              GROUP BY b.id
@@ -699,7 +732,7 @@ class BrandRepository extends ServiceEntityRepository
     {
         return (int) $this->getEntityManager()->getConnection()->fetchOne(
             "SELECT COUNT(*) FROM brand b
-             WHERE b.status = 'new' AND b.publish_pending = 1
+             WHERE b.status = 'new' AND b.publish_pending = 1 AND b.mirror_prod_id IS NULL
                AND (b.niche_status IS NULL OR b.niche_status <> 'off')
                AND (b.origin_status IS NULL OR b.origin_status NOT IN ('foreign', 'unknown'))",
         );

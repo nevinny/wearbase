@@ -190,6 +190,12 @@ class SlideScriptComposer
     ) {
     }
 
+    public function introduction(Brand $brand): SlideScript
+    {
+        return new SlideScript('Знакомьтесь', 'Выбор бренда', [], (string) $brand->getTitle(),
+            '', 'Сохраните подборку', 'self_register');
+    }
+
     public function compose(Brand $brand, int $totalSlides, string $durationsProfile = SlideScript::PROFILE_FLAT): SlideScript
     {
         $budget = SlideScript::maxBits($totalSlides);

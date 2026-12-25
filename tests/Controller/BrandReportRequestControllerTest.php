@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Controller;
 
 use App\Entity\Brand;
+use App\Entity\BrandUser;
+use App\Service\BrandReportInbox;
+use App\Service\BrandMarketing;
 use Doctrine\DBAL\Connection;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -30,6 +33,7 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
     {
         foreach (array_reverse($this->ids) as $id) {
             $this->db()->delete('brand_report_request', ['brand_id' => $id]);
+            $this->db()->delete('brand_user', ['brand_id' => $id]);
             $this->db()->delete('brand', ['id' => $id]);
         }
         parent::tearDown();
@@ -97,10 +101,10 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
         self::assertSame(2, (int) $this->db()->fetchOne("SELECT COUNT(*) FROM brand_report_request WHERE email = 'owner@example.com'"));
     }
 
-    private function requestConfirmation(string $slug, bool $marketing): string
+    private function requestConfirmation(string $slug, bool $marketing, bool $recurring = false): string
     {
         $path = self::PATH . $slug;
-        $this->client->request('POST', $path, ['marketing' => $marketing ? '1' : '0'] + $this->form($slug));
+        $this->client->request('POST', $path, ['marketing' => $marketing ? '1' : '0', 'recurring' => $recurring ? '1' : '0'] + $this->form($slug));
         self::assertResponseRedirects($path, 303);
         $this->assertEmailCount(1);
         $mail = $this->getMailerMessage();
@@ -145,6 +149,8 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
         self::assertSelectorExists('a[href="/brand-claim/' . $id . '"]');
         $verified = $this->report($id);
         self::assertNotNull($verified['email_verified_at']);
+        self::assertNull($verified['recurring_confirmed_at']);
+        self::assertNull($verified['recurring_token']);
         if ($subscribed) {
             self::assertSame(\App\Service\BrandReportInbox::CONSENT, $verified['marketing_consent']);
             self::assertSelectorExists('a[href="' . self::PATH . 'unsubscribe/' . $verified['unsubscribe_token'] . '"]');
@@ -195,6 +201,48 @@ final class BrandReportRequestControllerTest extends DatabaseDependentWebTestCas
         $this->client->request('POST', $path, ['_token' => $token, 'marketing' => '0']);
         self::assertResponseStatusCodeSame(410);
         self::assertNull($this->report($id)['email_verified_at']);
+    }
+
+    public function testIndependentReportAndAdvertisingPermissionsAtDelivery(): void
+    {
+        $email = 'owner@example.com';
+        $brand = $this->brand('purpose-report');
+        $owner = UserFactory::withEmail(self::getContainer(), $email);
+        $em = self::getContainer()->get('doctrine.orm.entity_manager');
+        $em->persist((new BrandUser())->setBrand($brand)->setUser($owner)->setRole('owner')->setAcceptedAt(new \DateTimeImmutable()));
+        $em->flush();
+        $path = $this->requestConfirmation('purpose-report', true, true);
+        $row = $this->report($brand->getId());
+        $send = static fn (string $purpose, string $to = 'owner@example.com') =>
+            self::getContainer()->get(BrandReportInbox::class)->sendReport($row['id'], $brand, $to, $purpose, 'Отчёт', '<p>Данные</p>');
+        $marketing = static fn () => self::getContainer()->get(BrandMarketing::class)->canSendAdvertising($email);
+        self::assertFalse($marketing());
+        self::assertFalse($send(BrandReportInbox::ONE_OFF));
+        self::assertFalse($send(BrandReportInbox::RECURRING));
+        $page = $this->client->request('GET', $path);
+        self::assertSelectorExists('input[name="recurring"]:not([checked])');
+        $this->client->request('POST', $path, ['_token' => $page->filter('form input[name="_token"]')->attr('value'),
+            'marketing' => '1', 'recurring' => '1']);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($marketing());
+        self::assertFalse($send('marketing'));
+        self::assertFalse($send(BrandReportInbox::RECURRING, 'another@example.com'));
+        self::assertTrue($send(BrandReportInbox::RECURRING));
+        $verified = $this->report($brand->getId());
+        $unsubscribe = self::PATH.'recurring/unsubscribe/'.$verified['recurring_token'];
+        self::assertEmailHtmlBodyContains(self::getMailerMessage(), $unsubscribe);
+        $page = $this->client->request('GET', $unsubscribe);
+        $this->client->request('POST', $unsubscribe, ['_token' => $page->filter('form input[name="_token"]')->attr('value')]);
+        self::assertResponseIsSuccessful();
+        self::assertFalse($send(BrandReportInbox::RECURRING));
+        self::assertTrue($marketing());
+        $inbox = self::getContainer()->get(BrandReportInbox::class);
+        self::assertTrue($inbox->unsubscribe($verified['unsubscribe_token']));
+        self::assertFalse($marketing());
+        self::assertFalse($inbox->unsubscribe($verified['unsubscribe_token']));
+        self::assertTrue($send(BrandReportInbox::ONE_OFF));
+        self::assertFalse($send(BrandReportInbox::ONE_OFF));
+        self::assertEmailCount(1);
     }
 
     public function testUnsubscribeRequiresPostAndAppliesToEveryBrandForTheEmail(): void

@@ -75,6 +75,11 @@ class BrandUser
 
     public function isOwner(): bool { return $this->role === self::ROLE_OWNER; }
 
+    public function isAcceptedOwner(): bool
+    {
+        return $this->isOwner() && $this->isAccepted();
+    }
+
     public function getInvitedBy(): ?User { return $this->invitedBy; }
 
     public function setInvitedBy(?User $invitedBy): static

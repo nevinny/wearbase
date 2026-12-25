@@ -29,6 +29,82 @@ class SocialPlanner
     ) {
     }
 
+    /** Резервирует только свободные часы, не меняя существующие записи. */
+    public function galleryCalendar(SocialChannel $channel, \DateTimeImmutable $start): array
+    {
+        $def = $this->rubrics->get('brand_reels');
+        $from = $start->modify('-'.$def['gap_hours'].' hours');
+        $calendar = ['busy' => [], 'reels' => [], 'priority' => []];
+        foreach ($this->posts->calendar($channel, $from) as $row) {
+            foreach (array_unique(array_filter([$row['scheduled_at'], $row['published_at']])) as $stamp) {
+                $at = new \DateTimeImmutable($stamp, $start->getTimezone());
+                $calendar['busy'][$at->format('Y-m-d H:i')] = true;
+                $day = $at->format('Y-m-d');
+                if ($row['media_type'] === SocialPost::MEDIA_REELS || $row['rubric'] === 'brand_reels') {
+                    $calendar['reels'][$day][] = $at->getTimestamp();
+                }
+                if ($row['reels_consent_id']) {
+                    $calendar['priority'][$day][$row['reels_consent_id']] = true;
+                }
+            }
+        }
+
+        return $calendar;
+    }
+
+    public function reserveGallerySlot(array &$calendar, \DateTimeImmutable $start, int $perDay,
+        bool $priority, bool $withReels): array
+    {
+        $def = $this->rubrics->get('brand_reels');
+        $hours = array_slice($def['hours'], 0, $perDay);
+        $gap = $def['gap_hours'] * 3600;
+        $now = time();
+        for ($day = $start; ; $day = $day->modify('+1 day')) {
+            $key = $day->format('Y-m-d');
+            if ($priority && count($calendar['priority'][$key] ?? []) >= $def['self_per_day']) {
+                continue;
+            }
+            $carousel = $reel = null;
+            if (!$priority) {
+                $hour = $this->rubrics->get('brand_gallery')['hour'];
+                for ($i = 0; $i < $perDay && $hour + $i < 24; ++$i) {
+                    $at = $day->setTime($hour + $i, 0);
+                    if ($at->getTimestamp() > $now && !isset($calendar['busy'][$at->format('Y-m-d H:i')])) {
+                        $carousel = $at;
+                        break;
+                    }
+                }
+                if (!$carousel) {
+                    continue;
+                }
+            }
+            if ($withReels) {
+                foreach ($hours as $hour) {
+                    $at = $day->setTime($hour, 0);
+                    if ($at->getTimestamp() <= $now || $at == $carousel || isset($calendar['busy'][$at->format('Y-m-d H:i')])) {
+                        continue;
+                    }
+                    if (!array_filter($calendar['reels'][$key] ?? [], static fn ($ts) => abs($ts - $at->getTimestamp()) < $gap)) {
+                        $reel = $at;
+                        break;
+                    }
+                }
+                if (!$reel) {
+                    continue;
+                }
+                $calendar['reels'][$key][] = $reel->getTimestamp();
+                $calendar['busy'][$reel->format('Y-m-d H:i')] = true;
+            }
+            if ($priority) {
+                $calendar['priority'][$key][] = true;
+            } else {
+                $calendar['busy'][$carousel->format('Y-m-d H:i')] = true;
+            }
+
+            return [$carousel, $reel];
+        }
+    }
+
     /**
      * @return int сколько постов создано
      */

@@ -361,6 +361,7 @@ class PipelineQueueRepository
         return $this->qb()
             ->innerJoin(BrandRagPipeline::class, 'p', 'WITH', 'p.brand = b')
             ->where('p.status = :done')
+            ->andWhere('b.mirrorProdId IS NULL')
             ->andWhere('p.pushAttempts < :maxAttempts')
             ->andWhere('p.faqStatus IN (:faqOk)')
             ->andWhere('p.keywordsStatus IN (:kwOk)')

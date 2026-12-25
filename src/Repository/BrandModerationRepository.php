@@ -19,9 +19,33 @@ class BrandModerationRepository extends ServiceEntityRepository
         parent::__construct($registry, BrandModeration::class);
     }
 
+    public function recordOwnerVisit(Brand $brand, \DateTimeImmutable $at): void
+    {
+        $stamp = $at->format('Y-m-d H:i:s');
+        $this->getEntityManager()->getConnection()->executeStatement(
+            "UPDATE brand_moderation SET owner_returned_at=CASE WHEN first_visit_at IS NOT NULL THEN ? END,
+                first_visit_at=COALESCE(first_visit_at, ?)
+             WHERE brand_id=? AND observed=1 AND source='self_register' AND owner_returned_at IS NULL",
+            [$stamp, $stamp, $brand->getId()],
+        );
+    }
+
     public function findOneByBrand(Brand $brand): ?BrandModeration
     {
         return $this->findOneBy(['brand' => $brand]);
+    }
+
+    /** @return BrandModeration[] */
+    public function dueForReminder(\DateTimeImmutable $now, int $hour, int $window): array
+    {
+        return $this->createQueryBuilder('m')
+            ->where('m.ownerReminderHour < :hour AND m.source = :source')
+            ->andWhere('m.createdAt <= :due AND m.createdAt > :expired')
+            ->setParameter('hour', $hour)
+            ->setParameter('source', BrandModeration::SOURCE_SELF_REGISTER)
+            ->setParameter('due', $now->modify("-$hour hours"))
+            ->setParameter('expired', $now->modify('-'.($hour + $window).' hours'))
+            ->getQuery()->getResult();
     }
 
     /** Очередь на анализ, старейшие первыми. */
@@ -30,6 +54,8 @@ class BrandModerationRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('m')
             ->where('m.status = :status')
             ->setParameter('status', BrandModeration::STATUS_QUEUED)
+            ->andWhere('m.settleAfter IS NULL OR m.settleAfter <= :now')
+            ->setParameter('now', new \DateTimeImmutable())
             ->orderBy('m.createdAt', 'ASC')
             ->setMaxResults($limit)
             ->getQuery()

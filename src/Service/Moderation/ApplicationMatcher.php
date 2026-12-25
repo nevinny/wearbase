@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Service\Moderation;
 
+use App\Service\KnownHosts;
+use App\Service\LogoExtractor;
+use App\Service\Support\PublicSource;
 use App\Service\Support\EmailDomain;
+use Symfony\Component\DomCrawler\Crawler;
 
 /**
  * Детерминированный (без LLM) матчинг заявленных контактов бренда при самрег/claim
@@ -25,6 +29,17 @@ use App\Service\Support\EmailDomain;
 final class ApplicationMatcher
 {
     private const ADDRESS_JACCARD_THRESHOLD = 0.6;
+
+    public static function controlsDomain(?string $email, bool $verified, ?string $host): bool
+    {
+        if (!$verified || !$email || !$host || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+        $domain = preg_replace('/^www\./', '', strtolower($host));
+
+        return EmailDomain::ofEmail($email) === $domain
+            && !KnownHosts::matches($domain, array_merge(EmailDomain::FREE_EMAIL_PROVIDERS, KnownHosts::SOCIAL, KnownHosts::MARKETPLACES));
+    }
 
     /**
      * @param array{title?:?string,email?:?string,phone?:?string,address?:?string} $brand заявленные контакты бренда
@@ -93,10 +108,79 @@ final class ApplicationMatcher
             default => 'unconfirmed',
         };
 
-        $controlProof = ($ownerEmailVerified && $ownerEmail !== null && $ownerEmail !== '' && $officialDomain !== null
-            && EmailDomain::ofEmail($ownerEmail) === $officialDomain) ? 'confirmed' : 'unconfirmed';
+        $controlProof = self::controlsDomain($ownerEmail, $ownerEmailVerified, $officialDomain) ? 'confirmed' : 'unconfirmed';
 
         return ['identity_match' => $identityMatch, 'control_proof' => $controlProof, 'evidence' => $evidence];
+    }
+
+    /** Только черновик. Совпадения названия без контактов недостаточно. */
+    public function suggestions(array $match, array $pages, array $links): array
+    {
+        if ($match['identity_match'] !== 'confirmed' || !$pages) {
+            return [];
+        }
+        $rows = [];
+        $logos = new LogoExtractor();
+        foreach ($pages as $page) {
+            $source = $page['url'];
+            if (!PublicSource::allows($source)) {
+                continue;
+            }
+            $add = static function (string $field, mixed $value, bool $review = false) use (&$rows, $source): void {
+                foreach (is_array($value) ? $value : [$value] as $v) {
+                    if (is_string($v) && trim($v) !== '') {
+                        $rows[$field . ':' . trim($v)] ??= ['value' => trim($v)] + compact('field', 'source', 'review');
+                    }
+                }
+            };
+            $html = $page['html'];
+            $crawler = new Crawler($html);
+            foreach ($crawler->filter('script[type="application/ld+json"]') as $script) {
+                $data = json_decode($script->textContent, true, 32);
+                if (!is_array($data)) {
+                    continue;
+                }
+                foreach ((array) ($data['@graph'] ?? (array_is_list($data) ? $data : [$data])) as $org) {
+                    if (!in_array($org['@type'] ?? '', ['Organization', 'Brand', 'ClothingStore'], true)) {
+                        continue;
+                    }
+                    $add('description', $org['description'] ?? null);
+                    $add('city', $org['address']['addressLocality'] ?? null);
+                    $add('address', $org['address']['streetAddress'] ?? null);
+                    $add('phone', $org['telephone'] ?? null);
+                    $add('email', $org['email'] ?? null);
+                    if (is_string($org['foundingDate'] ?? null) && preg_match('/^\d{4}(?:-|$)/', $org['foundingDate'])) {
+                        $add('foundingYear', substr($org['foundingDate'], 0, 4));
+                    }
+                    foreach (['style', 'category', 'collection'] as $field) {
+                        $add($field, $org[$field] ?? null, true);
+                    }
+                    $add('link', $org['sameAs'] ?? null, true);
+                }
+            }
+            $meta = $crawler->filter('meta[name="description"]');
+            if ($meta->count()) {
+                $add('description', $meta->first()->attr('content'), true);
+            }
+            $text = $this->stripTags($html);
+            $add('email', $this->extractEmails($html, $text), true);
+            foreach ($this->extractPhones($html, $text) as $phone) {
+                $add('phone', '+7' . $phone, true);
+            }
+            foreach ($logos->extract($html, $source) as $logo) {
+                if (!$logo['favicon'] && PublicSource::allows($logo['url'])) {
+                    $add('logo', $logo['url'], true);
+                    break;
+                }
+            }
+            foreach ($links as $link) {
+                if (($link['source'] ?? $pages[0]['url']) === $source) {
+                    $add('link', $link['link_url'], true);
+                }
+            }
+        }
+
+        return array_values($rows);
     }
 
     // ── Телефон ────────────────────────────────────────────────────────────────
