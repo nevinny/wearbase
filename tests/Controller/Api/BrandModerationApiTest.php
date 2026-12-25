@@ -23,6 +23,41 @@ class BrandModerationApiTest extends WebTestCase
     private const TOKEN  = 'test-agent-token';
     private const SECRET = 'test-agent-secret';
 
+    public function testOwnerChangesCoalesceAndRejectStaleResponses(): void
+    {
+        $client = self::createClient();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        [$user, $brand] = \App\Tests\Controller\UserFactory::brandOwnerWithBrand(self::getContainer(), 'debounce');
+        $review = (new BrandModeration())->setBrand($brand)->setStatus('reviewed');
+        $em->persist($review);
+        $em->flush();
+        $brand->setCity('Москва');
+        $em->flush();
+        self::assertNull($review->getStateHash());
+        $client->loginUser($user);
+        for ($i = 0; $i < 10; ++$i) {
+            $brand->setDescription('Изменение '.$i);
+            $em->flush();
+            $hashes[] = $review->getStateHash();
+        }
+        self::assertCount(10, array_unique($hashes));
+        $queue = fn () => array_filter($em->getRepository(BrandModeration::class)->findQueued(100),
+            fn ($m) => $m->getId() === $review->getId());
+        self::assertCount(0, $queue());
+        $em->getConnection()->update('brand_moderation', ['settle_after' => null], ['id' => $review->getId()]);
+        $em->clear();
+        self::assertCount(1, $queue());
+        $client->getCookieJar()->clear();
+        $payload = fn ($hash) => json_encode(['slug' => $brand->getSlug(), 'state_hash' => $hash, 'verdict' => 'publish'], JSON_THROW_ON_ERROR);
+        $this->postVerdict($client, $payload($hashes[0]));
+        self::assertResponseStatusCodeSame(409);
+        $this->postVerdict($client, $payload(end($hashes)));
+        self::assertResponseIsSuccessful();
+        $this->postVerdict($client, $payload(end($hashes)));
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame(1, $em->getConnection()->fetchOne('SELECT analyze_attempts FROM brand_moderation WHERE id=?', [$review->getId()]));
+    }
+
     public function testPricesAreCountedOncePerProductRegardlessOfStock(): void
     {
         $client = self::createClient();

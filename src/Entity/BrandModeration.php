@@ -102,6 +102,31 @@ class BrandModeration
     #[ORM\Column]
     private \DateTimeImmutable $updatedAt;
 
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $recheckRequestedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $settleAfter = null;
+
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $stateHash = null;
+
+    public function getStateHash(): ?string { return $this->stateHash; }
+    public function getSettleAfter(): ?\DateTimeImmutable { return $this->settleAfter; }
+    public function getRecheckRequestedAt(): ?\DateTimeImmutable { return $this->recheckRequestedAt; }
+
+    public function requestReview(\DateTimeImmutable $now, \DateTimeImmutable $due): void
+    {
+        $this->recheckRequestedAt = $now;
+        $this->settleAfter = $due;
+        $this->stateHash = bin2hex(random_bytes(16));
+        $this->status = self::STATUS_QUEUED;
+        $this->analyzeAttempts = 0;
+        $this->verdict = null;
+        $this->missing = $this->redFlags = null;
+        $this->decidedAt = $this->remindedAt = null;
+    }
+
     public function __construct()
     {
         $this->createdAt = new \DateTimeImmutable();

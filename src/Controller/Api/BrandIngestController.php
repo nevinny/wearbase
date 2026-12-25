@@ -650,7 +650,7 @@ class BrandIngestController extends AbstractController
 
         $sql = "SELECT b.id, b.title, b.slug, b.status, b.email, b.phone, b.address, b.city,
                        b.description, b.anons, b.logo, b.founding_year, b.created_at AS registered_at,
-                       bm.id AS moderation_id, bm.analyze_attempts,
+                       bm.id AS moderation_id, bm.analyze_attempts, bm.state_hash,
                        (SELECT COUNT(*) FROM brand_link  bl WHERE bl.brand_id = b.id) AS link_count,
                        (SELECT COUNT(*) FROM brand_image bi WHERE bi.brand_id = b.id) AS image_count,
                        (SELECT COUNT(*) FROM product p WHERE p.brand_id = b.id) AS product_count,
@@ -659,12 +659,12 @@ class BrandIngestController extends AbstractController
                   JOIN brand b ON b.id = bm.brand_id
                   LEFT JOIN brand_user bu ON bu.brand_id = b.id AND bu.role = 'owner'
                   LEFT JOIN client owner ON owner.id = bu.user_id
-                 WHERE " . ($id !== null ? 'b.id = ' . (int) $id : "bm.status = 'queued'")
+                 WHERE " . ($id !== null ? 'b.id = ' . (int) $id : "bm.status = 'queued' AND (bm.settle_after IS NULL OR bm.settle_after <= :now)")
             . ' ORDER BY bm.created_at ASC LIMIT ' . $limit;
 
         $official = [];
         // Одним запросом для страницы очереди. Общее число ссылок оставляем старым клиентам.
-        $rows = $em->getConnection()->fetchAllAssociative($sql);
+        $rows = $em->getConnection()->fetchAllAssociative($sql, $id !== null ? [] : ['now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')]);
         $priced = $products->pricedCounts(array_column($rows, 'id'));
         foreach ($em->getRepository(BrandLink::class)->findBy(['brand' => array_column($rows, 'id'), 'status' => Statuses::Active]) as $link) {
             if (ModerationPolicy::officialLink($link->getLinkType(), $link->getLinkUrl())) {
@@ -686,6 +686,7 @@ class BrandIngestController extends AbstractController
             'logo'                 => $r['logo'],
             'founding_year'        => $r['founding_year'],
             'registered_at'        => $r['registered_at'],
+            'state_hash'           => $r['state_hash'],
             'moderation_id'        => (int) $r['moderation_id'],
             'analyze_attempts'     => (int) $r['analyze_attempts'],
             'link_count'           => (int) $r['link_count'],
@@ -736,7 +737,21 @@ class BrandIngestController extends AbstractController
             return $this->json(['status' => 'not_found']);
         }
 
-        $moderation = $em->getRepository(BrandModeration::class)->findOneBy(['brand' => $brand]);
+        return $em->getConnection()->transactional(fn () => $this->saveVerdict($em, $brand, $payload));
+    }
+
+    private function saveVerdict(EntityManagerInterface $em, Brand $brand, array $payload): JsonResponse
+    {
+        $moderation = $em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+        if ($moderation?->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+            $em->refresh($moderation, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+            if ($moderation->getStatus() !== BrandModeration::STATUS_QUEUED
+                || $moderation->getStateHash() !== ($payload['state_hash'] ?? null)
+                || ($payload['moderation_id'] ?? $moderation->getId()) !== $moderation->getId()
+                || $moderation->getSettleAfter() > new \DateTimeImmutable() || $brand->isMerged()) {
+                return $this->json(['status' => 'stale'], Response::HTTP_CONFLICT);
+            }
+        }
         if ($moderation === null) {
             // Заявки не было в очереди (напр. ручной прогон мимо самрега) — заводим запись сами.
             $moderation = (new BrandModeration())->setBrand($brand)->setSource(BrandModeration::SOURCE_MANUAL);

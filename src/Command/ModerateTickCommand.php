@@ -342,7 +342,7 @@ class ModerateTickCommand extends Command
             return false;
         }
 
-        $this->postVerdict($slug, $match, $redFlags, $missing, $summary, $nicheStatus, $originStatus, $verdict, $links);
+        $this->postVerdict($slug, $match, $redFlags, $missing, $summary, $nicheStatus, $originStatus, $verdict, $links, $item);
 
         try {
             $this->notifier->sendWithButtons($tgText, $this->signedButtons((int) $item['brand_id']));
@@ -849,8 +849,11 @@ class ModerateTickCommand extends Command
         ?string $originStatus,
         string $verdict,
         array $links,
+        array $item,
     ): void {
         $body = json_encode([
+            'state_hash' => $item['state_hash'] ?? null,
+            'moderation_id' => $item['moderation_id'] ?? null,
             'slug'           => $slug,
             'identity_match' => $match['identity_match'],
             'control_proof'  => $match['control_proof'],
@@ -872,6 +875,6 @@ class ModerateTickCommand extends Command
             ],
             'body'    => $body,
             'timeout' => 20,
-        ]);
+        ])->getContent();
     }
 }

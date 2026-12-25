@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\BrandLk;
 
 use App\Entity\BrandModeration;
+use App\Service\Moderation\OnboardingSignal;
 use App\Repository\BrandModerationRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -22,7 +23,7 @@ class BrandModerationResubmitController extends BrandDashboardController
     private const COOLDOWN = '-1 hour';
 
     #[Route('/brand/moderation/resubmit', name: 'brand_moderation_resubmit', methods: ['POST'])]
-    public function resubmit(Request $request, BrandModerationRepository $moderations, EntityManagerInterface $em): Response
+    public function resubmit(Request $request, BrandModerationRepository $moderations, EntityManagerInterface $em, OnboardingSignal $signal): Response
     {
         $brand = $this->getActiveBrand();
 
@@ -42,8 +43,7 @@ class BrandModerationResubmitController extends BrandDashboardController
             return $this->redirectToRoute('brand_dashboard');
         }
 
-        $moderation->setStatus(BrandModeration::STATUS_QUEUED);
-        $moderation->setAnalyzeAttempts(0); // иначе строку навечно скипает анализатор (attempts>=3)
+        $signal->touch($moderation, manual: true);
         $em->flush();
 
         $this->addFlash('success', 'Карточка отправлена на повторную проверку.');

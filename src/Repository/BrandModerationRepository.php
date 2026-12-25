@@ -30,6 +30,8 @@ class BrandModerationRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('m')
             ->where('m.status = :status')
             ->setParameter('status', BrandModeration::STATUS_QUEUED)
+            ->andWhere('m.settleAfter IS NULL OR m.settleAfter <= :now')
+            ->setParameter('now', new \DateTimeImmutable())
             ->orderBy('m.createdAt', 'ASC')
             ->setMaxResults($limit)
             ->getQuery()

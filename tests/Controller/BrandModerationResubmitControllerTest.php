@@ -38,7 +38,8 @@ class BrandModerationResubmitControllerTest extends AuthenticatedWebTestCase
         $this->assertResponseStatusCodeSame(403);
     }
 
-    public function testResubmitRequeuesAfterChangesRequestedCooldownExpired(): void
+    #[DataProvider('resubmittable')]
+    public function testResubmitRequeuesAfterChangesRequestedCooldownExpired(string $status): void
     {
         $this->skipIfNoDatabase();
 
@@ -46,7 +47,7 @@ class BrandModerationResubmitControllerTest extends AuthenticatedWebTestCase
         [, $brand] = $this->loginAsBrandOwnerWithBrand($client);
         $em = static::getContainer()->get('doctrine.orm.entity_manager');
 
-        $this->setModeration($em, $brand, BrandModeration::STATUS_CHANGES_REQUESTED, 3, new \DateTimeImmutable('-2 hours'));
+        $this->setModeration($em, $brand, $status, 3, new \DateTimeImmutable('-2 hours'));
 
         $token = $this->resubmitToken($client);
         $client->request('POST', '/brand/moderation/resubmit', ['_token' => $token]);
@@ -59,6 +60,12 @@ class BrandModerationResubmitControllerTest extends AuthenticatedWebTestCase
         $moderation = $em->getRepository(BrandModeration::class)->findOneBy(['brand' => $brand]);
         $this->assertSame(BrandModeration::STATUS_QUEUED, $moderation->getStatus());
         $this->assertSame(0, $moderation->getAnalyzeAttempts());
+    }
+
+    public static function resubmittable(): iterable
+    {
+        yield [BrandModeration::STATUS_CHANGES_REQUESTED];
+        yield [BrandModeration::STATUS_ARCHIVED];
     }
 
     public function testResubmitBlockedDuringCooldown(): void
