@@ -12,6 +12,7 @@ use Psr\Clock\ClockInterface;
 
 final readonly class BrandTrafficRepository
 {
+    public const REPORT_DAYS = 28;
     public const IMPRESSION = 'catalog_impression';
     public const PAGE = 'page_view';
 
@@ -33,6 +34,13 @@ final readonly class BrandTrafficRepository
         );
     }
 
+    public function recent(int $brandId): array
+    {
+        $today = $this->clock->now()->setTime(0, 0);
+
+        return $this->summary($brandId, $today->modify('-'.self::REPORT_DAYS.' days'), $today->modify('-1 day'));
+    }
+
     /** Даты включительно. До первого наблюдения нет основания показывать нули. */
     public function summary(int $brandId, \DateTimeImmutable $from, \DateTimeImmutable $through): array
     {
@@ -42,28 +50,39 @@ final readonly class BrandTrafficRepository
             throw new \InvalidArgumentException('Проверьте период отчёта');
         }
         $starts = $this->db->fetchAllKeyValue('SELECT event_type, MIN(day) FROM brand_event_daily GROUP BY event_type');
-        $counts = $this->db->fetchAllKeyValue(
-            'SELECT event_type, SUM(cnt) FROM brand_event_daily WHERE brand_id=? AND day BETWEEN ? AND ? GROUP BY event_type',
-            [$brandId, $start, $end],
-        );
         $clickStart = $this->db->fetchOne('SELECT MIN(created_at) FROM brand_outbound_click');
         $starts['website'] = $starts['social'] = $clickStart ? substr($clickStart, 0, 10) : null;
-        $clicks = $this->db->fetchAllKeyValue(
-            'SELECT link_type, COUNT(*) FROM brand_outbound_click WHERE brand_id=? AND created_at>=? AND created_at<? AND ua_hash IS NOT NULL GROUP BY link_type',
-            [$brandId, $start, $through->modify('+1 day')->format('Y-m-d')],
+        $events = $this->db->fetchAllAssociative(
+            'SELECT day, event_type, cnt FROM brand_event_daily WHERE brand_id=? AND day BETWEEN ? AND ?
+             UNION ALL
+             SELECT DATE(created_at), link_type, COUNT(*) FROM brand_outbound_click
+              WHERE brand_id=? AND created_at>=? AND created_at<? AND ua_hash IS NOT NULL GROUP BY DATE(created_at), link_type',
+            [$brandId, $start, $end, $brandId, $start, $through->modify('+1 day')->format('Y-m-d')],
         );
-        $counts['website'] = $clicks['website'] ?? 0;
-        $counts['social'] = array_sum(array_intersect_key($clicks, array_flip(ModerationPolicy::SOCIAL_TYPES)));
+        $daily = [];
+        foreach ($events as $row) {
+            $key = in_array($row['event_type'], ModerationPolicy::SOCIAL_TYPES, true) ? 'social' : $row['event_type'];
+            $day = $row['day'];
+            $daily[$day][$key] = ($daily[$day][$key] ?? 0) + (int) $row['cnt'];
+        }
         $metrics = [];
         foreach ([self::IMPRESSION, self::PAGE, 'website', 'social'] as $event) {
             $since = $starts[$event] ?? null;
             $metrics[$event] = [
                 'since' => $since,
-                'value' => $since && $since <= $end ? (int) ($counts[$event] ?? 0) : null,
+                'value' => $since && $since <= $end ? array_sum(array_column($daily, $event)) : null,
                 'complete' => $since && $since < $start && $end < $this->clock->now()->format('Y-m-d'),
             ];
         }
 
-        return compact('start', 'end', 'metrics');
+        $days = [];
+        for ($date = $through; $date->format('Y-m-d') >= $start; $date = $date->modify('-1 day')) {
+            $day = $date->format('Y-m-d');
+            foreach ($metrics as $key => $metric) {
+                $days[$day][$key] = $metric['since'] && $day >= $metric['since'] ? ($daily[$day][$key] ?? 0) : null;
+            }
+        }
+
+        return compact('start', 'end', 'metrics', 'days');
     }
 }

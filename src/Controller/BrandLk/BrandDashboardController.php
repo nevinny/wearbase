@@ -7,6 +7,7 @@ namespace App\Controller\BrandLk;
 use App\Entity\BrandModeration;
 use App\Entity\Order;
 use App\Repository\BrandModerationRepository;
+use App\Repository\BrandTrafficRepository;
 use App\Service\Moderation\ModerationPolicy;
 use App\Service\Social\BrandGalleryImages;
 use App\Entity\Subscription;
@@ -37,6 +38,7 @@ class BrandDashboardController extends AbstractController
         ProductIntentClickRepository $intentClicks,
         BrandModerationRepository $moderations,
         BrandGalleryImages $gallery,
+        BrandTrafficRepository $traffic,
     ): Response {
         $brand = $this->getActiveBrand();
 
@@ -71,6 +73,7 @@ class BrandDashboardController extends AbstractController
 
         return $this->render('brand_lk/dashboard.html.twig', [
             'readiness' => $readiness,
+            'traffic' => $this->canManageBrand($brand, true) ? $traffic->recent($brand->getId()) : null,
             'brand'              => $brand,
             'new_orders'         => $newOrders,
             'recent_orders'      => $recentOrders,
