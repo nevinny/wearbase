@@ -19,6 +19,25 @@ class ProductRepository extends ServiceEntityRepository
         parent::__construct($registry, Product::class);
     }
 
+    /** @param int[] $brandIds @return array<int, int> Количество товаров с ценой независимо от остатков. */
+    public function pricedCounts(array $brandIds): array
+    {
+        if ($brandIds === []) {
+            return [];
+        }
+        $rows = $this->createQueryBuilder('p')
+            ->select('IDENTITY(p.brand) AS brandId, COUNT(DISTINCT p.id) AS total')
+            ->leftJoin('p.variants', 'v', 'WITH', 'v.status = :active')
+            ->where('IDENTITY(p.brand) IN (:ids)')
+            ->andWhere('p.price > 0 OR v.price > 0')
+            ->setParameter('active', 'active')
+            ->setParameter('ids', $brandIds)
+            ->groupBy('p.brand')
+            ->getQuery()->getArrayResult();
+
+        return array_map('intval', array_column($rows, 'total', 'brandId'));
+    }
+
     /**
      * Варианты товаров бренда с нулевым остатком (активные товары).
      */

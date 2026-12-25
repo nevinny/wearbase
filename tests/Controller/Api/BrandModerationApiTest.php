@@ -7,6 +7,9 @@ namespace App\Tests\Controller\Api;
 use App\Entity\Brand;
 use App\Entity\BrandLink;
 use App\Entity\BrandModeration;
+use App\Entity\Product;
+use App\Entity\ProductVariant;
+use App\Repository\ProductRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -19,6 +22,46 @@ class BrandModerationApiTest extends WebTestCase
 {
     private const TOKEN  = 'test-agent-token';
     private const SECRET = 'test-agent-secret';
+
+    public function testPricesAreCountedOncePerProductRegardlessOfStock(): void
+    {
+        $client = self::createClient();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $expected = [];
+        // Обезличенный срез 24.12 и отдельные граничные случаи.
+        $cases = [
+            [1, null, 'active', 1], [8, null, 'active', 8],
+            [1, null, 'active', 1], [1, null, 'active', 1],
+            [1, null, null, 0], [1, 0, null, 0],
+            [1, null, 'disabled', 0], [1, 100, null, 1],
+        ];
+        foreach ($cases as $index => [$count, $basePrice, $variantStatus, $total]) {
+            $brand = (new Brand())->setTitle("Price $index")->setSlug("price-check-$index");
+            $em->persist($brand);
+            $em->persist((new BrandModeration())->setBrand($brand)->setStatus('reviewed'));
+            for ($i = 0; $i < $count; ++$i) {
+                $product = (new Product())->setTitle("Item $i")->setSlug("item-$i")->setBrand($brand)
+                    ->setPrice($basePrice);
+                $em->persist($product);
+                if ($variantStatus !== null) {
+                    foreach (['100', '200'] as $price) {
+                        $em->persist((new ProductVariant())->setProduct($product)->setPrice($price)
+                            ->setStatus($variantStatus)->setStockQty(0));
+                    }
+                }
+            }
+            $em->flush();
+            $expected[$brand->getId()] = $total;
+        }
+        $counts = self::getContainer()->get(ProductRepository::class)->pricedCounts(array_keys($expected));
+        self::assertEquals(array_filter($expected), $counts);
+        foreach ($expected as $id => $count) {
+            $client->request('GET', '/api/v1/moderation/queue?id='.$id, [], [], ['HTTP_X_AGENT_TOKEN' => self::TOKEN]);
+            self::assertResponseIsSuccessful();
+            $data = json_decode($client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame($count > 0, $data['items'][0]['has_priced_product']);
+        }
+    }
 
     public function testQueueWithoutTokenReturns401(): void
     {
