@@ -16,6 +16,33 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 final class BrandPublishSyncCommandTest extends KernelTestCase
 {
+    public function testReviewedPairAndConflicts(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $mirror = new SelfRegistrationMirror($em);
+        $brand = (new Brand())->setTitle('Atelier')->setSlug(uniqid('review'))->setDescription('Local');
+        $em->persist($brand);
+        $em->flush();
+        $item = ['title' => 'ATELIER', 'slug' => $brand->getSlug(), 'prod_id' => 900003, 'status' => 'active', 'self_register' => true];
+        $response = new MockResponse(json_encode(['items' => [$item]], JSON_THROW_ON_ERROR));
+        $tester = new CommandTester(new BrandPublishSyncCommand(new MockHttpClient($response), $em, 'https://example.test', 'token', $mirror));
+        self::assertSame(0, $tester->execute(['--dry-run' => true]));
+        self::assertStringContainsString('адрес занят', $tester->getDisplay());
+        self::assertNull($mirror->sync($item));
+        self::assertNull($brand->getMirrorProdId());
+        $brand->setMirrorProdId($item['prod_id']);
+        $em->flush();
+        self::assertSame($brand, $mirror->sync($item));
+        self::assertSame($brand, $mirror->sync($item));
+        self::assertSame('Atelier', $brand->getTitle());
+        self::assertSame('Local', $brand->getDescription());
+        self::assertSame(1, $em->getRepository(BrandRagPipeline::class)->count(['brand' => $brand]));
+        self::assertNull($mirror->sync(['closed_at' => '2025-01-01'] + $item));
+        $brand->close();
+        self::assertNull($mirror->sync($item));
+    }
+
     public function testMirrorIdentityAndOfflineRetry(): void
     {
         self::bootKernel();

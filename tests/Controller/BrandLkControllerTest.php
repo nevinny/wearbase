@@ -104,6 +104,32 @@ class BrandLkControllerTest extends AuthenticatedWebTestCase
         self::assertSelectorExists('[data-readiness] a[href="/brand/links"]');
     }
 
+    public function testOwnerCanRequestEmailBeforeCompletingProfile(): void
+    {
+        $client = static::createClient();
+        [$user, $brand] = UserFactory::brandOwnerWithBrand(static::getContainer(), 'parallel-onboarding');
+        $em = static::getContainer()->get('doctrine.orm.entity_manager');
+        $brand->setStatus(\Nevinny\AdminCoreBundle\Enum\Statuses::New);
+        $em->persist((new \App\Entity\BrandModeration())->setBrand($brand));
+        $em->flush();
+        $client->loginUser($user);
+        $client->request('GET', '/brand/dashboard');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-readiness] a[href="/brand/links"]');
+        self::assertSelectorExists('[data-readiness] form[method="post"][action="/verify-email/resend"]');
+        self::assertEmailCount(0);
+        $client->submitForm('Отправить письмо ещё раз');
+        self::assertResponseRedirects('/brand/dashboard');
+        $em = static::getContainer()->get('doctrine.orm.entity_manager');
+        $user = $em->find(\App\Entity\User::class, $user->getId());
+        self::assertNotEmpty($user->getEmailVerificationToken());
+        $client->request('GET', '/verify-email/'.$user->getEmailVerificationToken());
+        self::assertResponseRedirects('/brand/dashboard');
+        $client->followRedirect();
+        self::assertSelectorNotExists('[data-readiness] form[action="/verify-email/resend"]');
+        self::assertSelectorExists('[data-readiness] a[href="/brand/links"]');
+    }
+
     public function testBrandProfileLoads(): void
     {
         $this->skipIfNoDatabase();

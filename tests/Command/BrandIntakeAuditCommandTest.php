@@ -94,6 +94,8 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
             self::assertSame(3, $complete['eligible']);
             self::assertSame(2, $complete['activated']);
             self::assertSame(2 / 3, $complete['rate']);
+            self::assertSame(1, $complete['verified_only']);
+            self::assertSame(0, $complete['ready_only'] + $complete['neither']);
             self::assertSame($complete, $first($end->modify('+1 week')));
             $sample = $repo->weekly($end)[$week];
             foreach (['eligible'=>2, 'activated'=>1, 'pending'=>1, 'tests'=>1, 'duplicates'=>1, 'unknown'=>1, 'rate'=>0.5] as $key=>$value) {
@@ -109,6 +111,42 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
                 $db->update('brand_moderation', ['observed' => 0], ['id' => $review->getId()]);
             }
             self::assertSame(['rate' => null, 'state' => 'no_observations', 'week' => null], $first($end));
+        } finally {
+            $db->rollBack();
+        }
+    }
+
+    public function testWeeklyGroupsDoNotOverlap(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $db = $em->getConnection();
+        $db->beginTransaction();
+        try {
+            $start = new \DateTimeImmutable('2003-03-03 10:00:00');
+            $end = $start->modify('+7 days');
+            $at = $end->format('Y-m-d H:i:s');
+            $late = $end->modify('+1 second')->format('Y-m-d H:i:s');
+            foreach ([[$at, $at], [$at, $late], [null, $at], [$late, null], [null, null]] as $i => [$verified, $ready]) {
+                $brand = (new Brand())->setTitle("Funnel $i")->setSlug("funnel-$i");
+                $review = (new BrandModeration())->setBrand($brand);
+                $review->startObservation(false);
+                $em->persist($brand);
+                $em->persist($review);
+                $em->flush();
+                $db->update('brand_moderation', [
+                    'created_at' => $start->format('Y-m-d H:i:s'),
+                    'first_verified_at' => $verified, 'first_ready_at' => $ready,
+                ], ['id' => $review->getId()]);
+            }
+            $repo = self::getContainer()->get(\App\Repository\BrandIntakeRepository::class);
+            $keys = ['activated', 'verified_only', 'ready_only', 'neither'];
+            foreach ([-1 => [0, 0, 0, 0], 0 => [1, 1, 1, 2], 1 => [1, 1, 1, 2]] as $offset => $expected) {
+                $week = $repo->weekly($end->modify("$offset seconds"))[$start->format('Y-m-d')];
+                self::assertSame($expected, array_map(static fn ($key) => $week[$key], $keys));
+                self::assertSame($week['eligible'], array_sum($expected));
+                self::assertSame($offset < 0 ? null : 0.2, $week['rate']);
+            }
         } finally {
             $db->rollBack();
         }
@@ -201,6 +239,14 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
             self::assertSame(['authority', 'price', 'seller'], $rows[11]['sales_blockers']);
             self::assertContains('links', $rows[11]['catalog_blockers']);
             self::assertStringNotContainsString('@example.org', $tester->getDisplay());
+            self::assertSame(1, $tester->execute(['--quality' => true]));
+            $quality = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(count($rows), $quality['checked']);
+            self::assertSame(['unsafe_pending' => 1], $quality['errors']);
+            self::assertGreaterThan(0, $quality['warnings']['review_publication']);
+            self::assertSame(['checked', 'errors', 'warnings'], array_keys($quality));
+            self::assertStringNotContainsString('@', $tester->getDisplay());
+            self::assertSame(2, $tester->execute(['--quality' => true, '--weekly' => true]));
             $repair = new CommandTester((new Application(self::$kernel))->find('app:brand:intake-repair'));
             $repair->execute([]);
             $preview = $repair->getDisplay();
@@ -223,6 +269,16 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
                 $repair->execute($apply);
                 self::assertSame('{"changed":[]}', trim($repair->getDisplay()));
                 self::assertSame(0, $db->fetchOne('SELECT publish_pending FROM brand WHERE id=?', [$old['original_id']]));
+                $changes = $db->fetchOne('SELECT total_changes()');
+                self::assertSame(0, $tester->execute(['--quality' => true]));
+                self::assertSame($changes, $db->fetchOne('SELECT total_changes()'));
+                $db->update('brand', ['publish_pending' => 1], ['id' => $rows[0]['original_id']]);
+                self::assertSame(1, $tester->execute(['--quality' => true]));
+                $db->update('brand_moderation', ['is_test' => 1], ['id' => $rows[0]['id']]);
+                self::assertSame(0, $tester->execute(['--quality' => true]));
+                $db->delete('brand_user', ['brand_id' => $rows[1]['target_id']]);
+                self::assertSame(1, $tester->execute(['--quality' => true]));
+                self::assertStringContainsString('"check_owners":1', $tester->getDisplay());
             } finally {
                 unlink($file);
             }

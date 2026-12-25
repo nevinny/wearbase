@@ -23,12 +23,16 @@
             </form>
         {% elseif readiness.next %}
             <a class="inline-block rounded-lg bg-gray-900 px-3 py-2 text-white" href="{{ readiness.next == 'links' ? path('brand_links') : path('brand_profile') ~ '#' ~ readiness.next }}">{{ {links: 'Добавить сайт или социальную сеть', logo: 'Загрузить логотип', description: 'Добавить описание'}[readiness.next] }}</a>
-        {% elseif not app.user.emailVerified %}
-            <a class="underline" href="{{ path('app_resend_verification') }}">Получить письмо для подтверждения почты</a>
         {% elseif brand.isPublished %}
             <a class="underline" href="{{ path('brand_show', {slug: brand.slug, _locale:'ru'}) }}">Открыть карточку</a>
         {% elseif readiness.checks %}
             <p>Редакция проверит бренд и его происхождение. Заполнять поля повторно не нужно.</p>
+        {% endif %}
+        {% if readiness.needs_email and mod.status not in ['rejected', 'archived'] %}
+            <form method="post" action="{{ path('app_resend_verification') }}" class="mt-4">
+                <p>Подтвердите почту по ссылке в письме.</p>
+                <button type="submit" class="py-2 font-semibold underline">Отправить письмо ещё раз</button>
+            </form>
         {% endif %}
         <div class="mt-4 grid gap-3 border-t border-gray-100 pt-3 md:grid-cols-2">
             <p><a class="font-semibold underline" href="{{ path('brand_products') }}">Товары и продажи</a><br>

@@ -68,6 +68,7 @@ class BrandDashboardController extends AbstractController
             }
             $readiness = [
                 'fields' => $fields, 'missing' => $missing, 'next' => array_key_first($missing),
+                'needs_email' => $membership?->isAcceptedOwner() && !$membership->getUser()->isEmailVerified(),
                 'checks' => array_diff($blockers, array_keys($fields)),
                 'sales' => ModerationPolicy::salesBlockers(
                     $membership ? $this->brandUserRepository->ownerAuthority($membership) : null,

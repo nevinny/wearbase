@@ -638,13 +638,13 @@ class BrandIngestController extends AbstractController
             // 294 легаси-бренда (сид 11.2025) активны на витрине, но предшествуют дрипу
             // и published_at у них NULL. Полный синк должен видеть весь active-набор.
             $rows = $em->getConnection()->fetchAllAssociative(
-                "SELECT id, slug, title, published_at, status, merged_into_id FROM brand WHERE status = 'active' ORDER BY published_at DESC, id DESC",
+                "SELECT id, slug, title, published_at, status, merged_into_id, closed_at FROM brand WHERE status = 'active' ORDER BY published_at DESC, id DESC",
             );
         } else {
             $hours = max(1, min(168, $hours));
             $since = (new \DateTime('now', new \DateTimeZone('Europe/Moscow')))->modify("-{$hours} hours")->format('Y-m-d H:i:s');
             $rows = $em->getConnection()->fetchAllAssociative(
-                'SELECT id, slug, title, published_at, status, merged_into_id FROM brand WHERE published_at >= ? ORDER BY published_at DESC',
+                'SELECT id, slug, title, published_at, status, merged_into_id, closed_at FROM brand WHERE published_at >= ? ORDER BY published_at DESC',
                 [$since],
             );
         }
@@ -660,6 +660,7 @@ class BrandIngestController extends AbstractController
             'prod_id'      => (int) $r['id'],
             'self_register' => isset($selfRegistered[$r['id']]),
             'merged_into_id' => $r['merged_into_id'],
+            'closed_at' => $r['closed_at'],
             'status' => $r['status'],
         ], $rows);
 
@@ -689,7 +690,7 @@ class BrandIngestController extends AbstractController
 
         $sql = "SELECT b.id, b.title, b.slug, b.status, b.email, b.phone, b.address, b.city,
                        b.description, b.anons, b.logo, b.founding_year, b.created_at AS registered_at,
-                       bm.id AS moderation_id, bm.analyze_attempts, bm.state_hash, bm.source, b.merged_into_id,
+                       bm.id AS moderation_id, bm.analyze_attempts, bm.state_hash, bm.source, b.merged_into_id, b.closed_at,
                        (SELECT COUNT(*) FROM brand_link  bl WHERE bl.brand_id = b.id) AS link_count,
                        (SELECT COUNT(*) FROM brand_image bi WHERE bi.brand_id = b.id) AS image_count,
                        (SELECT COUNT(*) FROM product p WHERE p.brand_id = b.id) AS product_count,
@@ -728,6 +729,7 @@ class BrandIngestController extends AbstractController
             'registered_at'        => $r['registered_at'],
             'self_register'        => $r['source'] === BrandModeration::SOURCE_SELF_REGISTER,
             'merged_into_id'       => $r['merged_into_id'],
+            'closed_at'            => $r['closed_at'],
             'state_hash'           => $r['state_hash'],
             'moderation_id'        => (int) $r['moderation_id'],
             'analyze_attempts'     => (int) $r['analyze_attempts'],

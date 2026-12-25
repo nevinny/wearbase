@@ -83,6 +83,9 @@ final readonly class BrandIntakeRepository
         foreach ($weeks as $week => &$counts) {
             $counts += ['week' => $week, 'eligible' => 0, 'activated' => 0, 'pending' => 0,
                 'claims' => 0, 'duplicates' => 0, 'unknown' => 0, 'tests' => 0];
+            $counts['verified_only'] = ($counts['first_verified_at'] ?? 0) - $counts['activated'];
+            $counts['ready_only'] = ($counts['first_ready_at'] ?? 0) - $counts['activated'];
+            $counts['neither'] = $counts['eligible'] - $counts['activated'] - $counts['verified_only'] - $counts['ready_only'];
             $counts['rate'] = $counts['eligible'] ? $counts['activated'] / $counts['eligible'] : null;
         }
 
@@ -164,6 +167,35 @@ final readonly class BrandIntakeRepository
         unset($row);
 
         return $rows;
+    }
+
+    /** Сводка для планировщика. Детали доступны только в обычном аудите. */
+    public function quality(): array
+    {
+        $tests = array_flip($this->db->fetchFirstColumn(
+            "SELECT id FROM brand_moderation WHERE source='self_register' AND is_test=1"
+        ));
+        $errors = $warnings = [];
+        $checked = 0;
+        foreach ($this->audit() as $row) {
+            if (isset($tests[$row['id']])) {
+                continue;
+            }
+            ++$checked;
+            $outcome = $row['outcome'];
+            if (in_array($outcome, ['check_owners', 'check_merge'], true)) {
+                $errors[$outcome] = ($errors[$outcome] ?? 0) + 1;
+            }
+            if ($row['publish_pending'] && ($row['original_status'] === 'deleted'
+                || $row['merged_into_id'] || in_array($outcome, ['archived', 'rejected'], true))) {
+                $errors['unsafe_pending'] = ($errors['unsafe_pending'] ?? 0) + 1;
+            }
+            foreach (array_diff($row['proposals'], ['clear_duplicate_pending']) as $reason) {
+                $warnings[$reason] = ($warnings[$reason] ?? 0) + 1;
+            }
+        }
+
+        return ['checked' => $checked, 'errors' => $errors, 'warnings' => $warnings];
     }
 
     /** Снимок отдельного dry-run служит журналом прежних значений. Другие предложения остаются ручными. */
