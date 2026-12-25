@@ -6,6 +6,9 @@ namespace App\Tests\Command;
 
 use App\Entity\Brand;
 use App\Entity\BrandKeyword;
+use App\Entity\BrandLink;
+use App\Entity\BrandModeration;
+use App\Service\Moderation\ModerationPolicy;
 use App\Entity\BrandUser;
 use App\Repository\BrandRepository;
 use App\Tests\Controller\UserFactory;
@@ -49,6 +52,25 @@ class PublishTickCommandTest extends KernelTestCase
             $this->em->rollback();
         }
         parent::tearDown();
+    }
+
+    public function testFinalPublicationGate(): void
+    {
+        $brand = $this->makeBrand('fresh')->queue();
+        self::assertTrue(ModerationPolicy::canPublish($brand, null));
+        $review = (new BrandModeration())->setBrand($brand)->setIdentityMatch('confirmed');
+        self::assertFalse(ModerationPolicy::canPublish($brand, $review));
+        $review->setStatus(BrandModeration::STATUS_APPROVED)->setDecidedAt(new \DateTime());
+        self::assertFalse(ModerationPolicy::canPublish($brand, $review));
+        $link = (new BrandLink())->setLinkType('website')->setLinkUrl('https://brand.example');
+        $brand->addLink($link)->setLogo('a.png')->setDescription('Шьём куртки')
+            ->markNiche('in', null, new \DateTime())->markOrigin('ru', null, new \DateTime());
+        self::assertTrue(ModerationPolicy::canPublish($brand, $review));
+        $link->setStatus(Statuses::Deleted);
+        self::assertFalse(ModerationPolicy::canPublish($brand, $review));
+        $link->setStatus(Statuses::Active);
+        $brand->setMergedInto($this->makeBrand('original'));
+        self::assertFalse(ModerationPolicy::canPublish($brand, $review));
     }
 
     private function makeBrand(string $title): Brand

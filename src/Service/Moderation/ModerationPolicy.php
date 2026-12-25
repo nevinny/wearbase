@@ -7,6 +7,7 @@ namespace App\Service\Moderation;
 use App\Entity\Brand;
 use App\Entity\BrandModeration;
 use App\Service\Social\BrandGalleryImages;
+use Nevinny\AdminCoreBundle\Enum\Statuses;
 
 final class ModerationPolicy
 {
@@ -55,6 +56,17 @@ final class ModerationPolicy
         return self::catalogBlockers(
             $review->getIdentityMatch(), $brand->getNicheStatus(), $brand->getOriginStatus(), $missing, $flags,
         );
+    }
+
+    public static function canPublish(Brand $brand, ?BrandModeration $review): bool
+    {
+        if (!$brand->isPublishPending() || $brand->getStatus() !== Statuses::New || $brand->isMerged()) {
+            return false;
+        }
+
+        return $review?->getSource() !== BrandModeration::SOURCE_SELF_REGISTER
+            || ($review->getStatus() === BrandModeration::STATUS_APPROVED && $review->getDecidedAt() !== null
+                && self::forBrand($brand, $review) === []);
     }
 
     public static function salesBlockers(?string $authority, bool $priced, bool $sellerReady): array

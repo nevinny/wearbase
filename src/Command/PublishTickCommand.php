@@ -3,10 +3,13 @@
 namespace App\Command;
 
 use App\Entity\Brand;
+use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Entity\Notification;
 use App\Notification\NotificationDispatcher;
+use App\Service\Moderation\ModerationPolicy;
 use Doctrine\ORM\EntityManagerInterface;
+use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -166,6 +169,17 @@ class PublishTickCommand extends Command
         foreach ($ids as $id) {
             $brand = $this->em->find(Brand::class, (int) $id);
             if ($brand === null) {
+                continue;
+            }
+            $review = $this->em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+            if (!ModerationPolicy::canPublish($brand, $review)) {
+                $io->warning(sprintf('Бренд #%d требует повторной проверки.', $id));
+                if ($review?->getSource() === BrandModeration::SOURCE_SELF_REGISTER && !$brand->isMerged()
+                    && $review->getStatus() === BrandModeration::STATUS_APPROVED && $brand->getStatus() === Statuses::New) {
+                    $brand->setPublishPending(false);
+                    $review->setStatus(BrandModeration::STATUS_QUEUED)->setAnalyzeAttempts(0);
+                    $this->em->flush();
+                }
                 continue;
             }
             // Доменный переход new → active. МСК, как и граница дня в published_today —
