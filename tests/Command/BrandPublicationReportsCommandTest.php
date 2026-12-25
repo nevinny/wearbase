@@ -18,6 +18,43 @@ use Twig\Environment;
 
 final class BrandPublicationReportsCommandTest extends WebTestCase
 {
+    public function testFirstRunAfterBothDeadlinesSendsOneReportPerRecipient(): void
+    {
+        self::bootKernel();
+        $c = self::getContainer();
+        $em = $c->get(EntityManagerInterface::class);
+        $db = $em->getConnection();
+        $inbox = $c->get(BrandReportInbox::class);
+        $clock = new MockClock(new \DateTimeImmutable());
+        $db->beginTransaction();
+        try {
+            foreach (['one' => false, 'both' => true] as $scope => $followup) {
+                [$user, $brand] = UserFactory::brandOwnerWithBrand($c, 'late-report-'.$scope);
+                $user->setEmailVerifiedAt($clock->now());
+                $brand->setPublishedAt(\DateTime::createFromImmutable($clock->now()->modify('-'.$inbox->followupDay.' days')));
+                $em->flush();
+                $member = $em->getRepository(BrandUser::class)->findOneBy(['user' => $user]);
+                $inbox->configurePublication($member, true, $followup);
+                $db->insert('brand_event_daily', ['brand_id' => $brand->getId(), 'event_type' => 'page_view',
+                    'cnt' => 1, 'day' => $clock->now()->modify('-1 day')->format('Y-m-d')]);
+                $members[$scope] = $member;
+            }
+            $tester = new CommandTester(new BrandPublicationReportsCommand($inbox,
+                $c->get(BrandRepository::class), new BrandTrafficRepository($db, $clock), $clock, $c->get(Environment::class)));
+            self::assertSame(0, $tester->execute([]));
+            self::assertEmailCount(2);
+            self::assertSame(0, $tester->execute([]));
+            self::assertEmailCount(2);
+            foreach ($members as $scope => $member) {
+                $prefs = $inbox->publicationPreferences($member);
+                self::assertNotNull($prefs['publication_sent_at']);
+                self::assertSame($scope === 'both', $prefs['recurring_sent_at'] !== null);
+            }
+        } finally {
+            $db->rollBack();
+        }
+    }
+
     public function testPublicationCalendarAndAccessAtDelivery(): void
     {
         $client = self::createClient();

@@ -39,13 +39,12 @@ final class BrandPublicationReportsCommand extends Command
         $now = $this->clock->now();
         foreach ($this->inbox->publicationRequests() as $row) {
             $published = new \DateTimeImmutable($row['published_at']);
-            $followup = $published->modify('+'.$this->inbox->followupDay.' days') <= $now;
-            if ($followup) {
-                if (!$row['recurring_requested'] || !$row['recurring_confirmed_at'] || $row['recurring_unsubscribed_at'] || $row['recurring_sent_at']) {
-                    continue;
-                }
-            } elseif (!$row['publication_requested_at'] || $row['publication_sent_at']
-                || $published->modify('+'.$this->inbox->firstDay.' days') > $now) {
+            $followup = $row['recurring_requested'] && $row['recurring_confirmed_at']
+                && !$row['recurring_unsubscribed_at'] && !$row['recurring_sent_at']
+                && $published->modify('+'.$this->inbox->followupDay.' days') <= $now;
+            $first = $row['publication_requested_at'] && !$row['publication_sent_at']
+                && $published->modify('+'.$this->inbox->firstDay.' days') <= $now;
+            if (!$first && !$followup) {
                 continue;
             }
             $purpose = $followup ? BrandReportInbox::RECURRING : BrandReportInbox::ONE_OFF;

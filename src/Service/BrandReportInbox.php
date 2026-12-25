@@ -246,6 +246,14 @@ final readonly class BrandReportInbox
                 $html .= '<p><a href="'.htmlspecialchars($offer).'">Условия платного размещения</a> · <a href="'.htmlspecialchars($stop).'">Отписаться от предложений</a></p>';
             }
             $sent = $this->notifier->sendHtml($email, '', $subject, $html);
+            // После пропуска обоих сроков одно письмо содержит актуальную сводку для обоих запросов.
+            if ($sent && $publication && $purpose === self::RECURRING && $row['publication_requested_at'] && !$row['publication_sent_at']) {
+                $this->db->executeStatement(
+                    'UPDATE brand_report_request SET publication_sent_at = recurring_sent_at
+                     WHERE id = ? AND publication_requested_at = ? AND publication_sent_at IS NULL',
+                    [$requestId, $row['publication_requested_at']],
+                );
+            }
             if (!$sent && $sentColumn) {
                 $this->db->update('brand_report_request', [$sentColumn => null], ['id' => $requestId]);
             }
