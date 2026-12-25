@@ -96,6 +96,36 @@ class BrandModeration
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     private ?string $adminNote = null;
 
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstReadyAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstVerifiedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstProductAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstClickAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstVisitAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $ownerReturnedAt = null;
+
+    #[ORM\Column]
+    private bool $observed = false;
+
+    #[ORM\Column]
+    private bool $isTest = false;
+
+    public function startObservation(bool $test = false): void
+    {
+        $this->observed = true;
+        $this->isTest = $test;
+    }
+
     #[ORM\Column]
     private \DateTimeImmutable $createdAt;
 

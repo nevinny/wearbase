@@ -20,6 +20,76 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class BrandIntakeAuditCommandTest extends KernelTestCase
 {
+    public function testOnlyFullyObservedRegistrationsAndFirstEventsCount(): void
+    {
+        self::bootKernel();
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $db = $em->getConnection();
+        $db->beginTransaction();
+        try {
+            $anchor = new \DateTimeImmutable('2002-03-04 12:00:00');
+            $end = $anchor->modify('+7 days');
+            $reviews = [];
+            foreach (['exact', 'late', 'pending', 'test', 'legacy', 'duplicate'] as $kind) {
+                $brand = (new Brand())->setTitle($kind)->setSlug('weekly-'.$kind);
+                if ($kind === 'duplicate') {
+                    $brand->setMergedInto($reviews['exact']->getBrand());
+                }
+                $em->persist($brand);
+                $review = (new BrandModeration())->setBrand($brand);
+                if ($kind !== 'legacy') {
+                    $review->startObservation($kind === 'test');
+                }
+                $em->persist($review);
+                $reviews[$kind] = $review;
+            }
+            $em->flush();
+            $brand = $reviews['exact']->getBrand();
+            $owner = (new User())->setEmail('week@example.org')->setPassword('unused');
+            $em->persist($owner);
+            $em->persist((new BrandUser())->setBrand($brand)->setUser($owner)->setRole('owner')->setAcceptedAt($anchor));
+            $em->persist((new BrandClaim())->setBrand($brand)->setUser($owner));
+            $em->flush();
+            $owner->setEmailVerifiedAt($end);
+            $brand->markNiche('in', null, $anchor)->markOrigin('ru', null, $anchor)->setLogo('logo.png')->setDescription('Demo');
+            $reviews['exact']->setIdentityMatch('confirmed');
+            $brand->addLink($link = (new BrandLink())->setSlug('official-week')->setLinkType('website')->setLinkUrl('https://brand.example'));
+            $em->persist($link);
+            $em->persist((new Product())->setBrand($brand)->setTitle('Product'));
+            $em->flush();
+            $mods = $em->getRepository(BrandModeration::class);
+            $mods->recordOwnerVisit($brand, $anchor);
+            $mods->recordOwnerVisit($brand, $end);
+            $mods->recordOwnerVisit($brand, $end->modify('+1 day'));
+            $row = $db->fetchAssociative('SELECT * FROM brand_moderation WHERE brand_id=?', [$brand->getId()]);
+            self::assertSame($end->format('Y-m-d H:i:s'), $row['owner_returned_at']);
+            self::assertSame($row['owner_returned_at'], $row['first_verified_at']);
+            self::assertNotNull($row['first_product_at']);
+            self::assertNotNull($row['first_ready_at']);
+            foreach ($reviews as $kind => $review) {
+                $db->update('brand_moderation', [
+                    'created_at' => ($kind === 'pending' ? $anchor->modify('+1 second') : $anchor)->format('Y-m-d H:i:s'),
+                    'first_verified_at' => $end->format('Y-m-d H:i:s'),
+                    'first_ready_at' => ($kind === 'late' ? $end->modify('+1 second') : $end)->format('Y-m-d H:i:s'),
+                ], ['id' => $review->getId()]);
+            }
+            $repo = self::getContainer()->get(\App\Repository\BrandIntakeRepository::class);
+            $week = $anchor->format('Y-m-d');
+            $sample = $repo->weekly($end)[$week];
+            foreach (['eligible'=>2, 'activated'=>1, 'pending'=>1, 'tests'=>1, 'duplicates'=>1, 'unknown'=>1, 'rate'=>0.5] as $key=>$value) {
+                self::assertSame($value, $sample[$key], $key);
+            }
+            self::assertSame(0, $repo->weekly($end->modify('-1 second'))[$week]['eligible']);
+            self::assertSame(2, $repo->weekly($end->modify('+1 day'))[$week]['activated']);
+            $tester = new CommandTester((new Application(self::$kernel))->find('app:brand:intake-audit'));
+            $tester->execute(['--weekly' => true]);
+            $tester->assertCommandIsSuccessful();
+            self::assertStringContainsString('"claims":1', $tester->getDisplay());
+        } finally {
+            $db->rollBack();
+        }
+    }
+
     public function testAnonymizedRegistrationSnapshot(): void
     {
         self::bootKernel();

@@ -144,6 +144,7 @@ class RegisterController extends AbstractController
                 $moderation = new BrandModeration();
                 $moderation->setBrand($brand);
                 $moderation->setSource(BrandModeration::SOURCE_SELF_REGISTER);
+                $moderation->startObservation();
                 if ($matches) {
                     $moderation->setAdminNote('Проверить возможные дубли карточки №' . implode(', №', $matches));
                 }

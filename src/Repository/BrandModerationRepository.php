@@ -19,6 +19,17 @@ class BrandModerationRepository extends ServiceEntityRepository
         parent::__construct($registry, BrandModeration::class);
     }
 
+    public function recordOwnerVisit(Brand $brand, \DateTimeImmutable $at): void
+    {
+        $stamp = $at->format('Y-m-d H:i:s');
+        $this->getEntityManager()->getConnection()->executeStatement(
+            "UPDATE brand_moderation SET owner_returned_at=CASE WHEN first_visit_at IS NOT NULL THEN ? END,
+                first_visit_at=COALESCE(first_visit_at, ?)
+             WHERE brand_id=? AND observed=1 AND source='self_register' AND owner_returned_at IS NULL",
+            [$stamp, $stamp, $brand->getId()],
+        );
+    }
+
     public function findOneByBrand(Brand $brand): ?BrandModeration
     {
         return $this->findOneBy(['brand' => $brand]);

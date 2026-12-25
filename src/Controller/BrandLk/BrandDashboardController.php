@@ -39,6 +39,7 @@ class BrandDashboardController extends AbstractController
         BrandModerationRepository $moderations,
         BrandGalleryImages $gallery,
         BrandTrafficRepository $traffic,
+        \Symfony\Component\HttpFoundation\Request $request,
     ): Response {
         $brand = $this->getActiveBrand();
 
@@ -58,6 +59,11 @@ class BrandDashboardController extends AbstractController
             $missing = array_intersect_key($fields, array_flip($blockers));
             $priced = $productRepository->pricedCounts([$brand->getId()]);
             $membership = $this->brandUserRepository->findOneBy(['brand' => $brand, 'user' => $this->getUser()]);
+            $visitKey = 'owner_visit_'.$brand->getId();
+            if ($membership?->isAcceptedOwner() && !$request->getSession()->has($visitKey)) {
+                $moderations->recordOwnerVisit($brand, new \DateTimeImmutable());
+                $request->getSession()->set($visitKey, true);
+            }
             $readiness = [
                 'fields' => $fields, 'missing' => $missing, 'next' => array_key_first($missing),
                 'checks' => array_diff($blockers, array_keys($fields)),

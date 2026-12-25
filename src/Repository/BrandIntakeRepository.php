@@ -40,6 +40,53 @@ final readonly class BrandIntakeRepository
         private int $inactiveDays,
     ) {}
 
+    public function weekly(\DateTimeImmutable $now): array
+    {
+        $registrations = $this->db->fetchAllAssociative(
+            "SELECT m.*, b.status AS original_status, b.id AS original_id, b.title, b.merged_into_id
+             FROM brand_moderation m JOIN brand b ON b.id=m.brand_id WHERE m.source='self_register'"
+        );
+        $weeks = [];
+        foreach ($registrations as $row) {
+            $start = new \DateTimeImmutable($row['created_at']);
+            $week = $start->modify('monday this week')->format('Y-m-d');
+            $deadline = $start->modify('+1 week');
+            $bucket = match (true) {
+                (bool) $row['is_test'] => 'tests',
+                $row['merged_into_id'] || $this->legacyClaimTarget($row) => 'duplicates',
+                !$row['observed'] => 'unknown',
+                $deadline > $now => 'pending',
+                default => 'eligible',
+            };
+            $weeks[$week][$bucket] = ($weeks[$week][$bucket] ?? 0) + 1;
+            if ($bucket !== 'eligible') {
+                continue;
+            }
+            $onTime = static fn (?string $date) => $date !== null && $date >= $row['created_at']
+                && $date <= $deadline->format('Y-m-d H:i:s');
+            if ($onTime($row['first_verified_at']) && $onTime($row['first_ready_at'])) {
+                $weeks[$week]['activated'] = ($weeks[$week]['activated'] ?? 0) + 1;
+            }
+            foreach (['first_verified_at', 'first_ready_at', 'first_product_at', 'first_click_at', 'owner_returned_at'] as $field) {
+                if ($onTime($row[$field])) {
+                    $weeks[$week][$field] = ($weeks[$week][$field] ?? 0) + 1;
+                }
+            }
+        }
+        foreach ($this->db->fetchFirstColumn('SELECT created_at FROM brand_claim') as $created) {
+            $week = (new \DateTimeImmutable($created))->modify('monday this week')->format('Y-m-d');
+            $weeks[$week]['claims'] = ($weeks[$week]['claims'] ?? 0) + 1;
+        }
+        ksort($weeks);
+        foreach ($weeks as $week => &$counts) {
+            $counts += ['week' => $week, 'eligible' => 0, 'activated' => 0, 'pending' => 0,
+                'claims' => 0, 'duplicates' => 0, 'unknown' => 0, 'tests' => 0];
+            $counts['rate'] = $counts['eligible'] ? $counts['activated'] / $counts['eligible'] : null;
+        }
+
+        return $weeks;
+    }
+
     /** Одна запись на саморегистрацию, включая архив и удалённые дубли. */
     public function audit(): array
     {

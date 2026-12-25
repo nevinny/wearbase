@@ -86,6 +86,7 @@ class OutboundClickController extends AbstractController
             $ua = (string) $request->headers->get('User-Agent', '');
             $ref = $request->headers->get('Referer');
 
+            $created = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
             $db->executeStatement(
                 'INSERT INTO brand_outbound_click
                     (brand_id, brand_link_id, link_type, target_host, locale, referer, ua_hash, created_at)
@@ -93,7 +94,7 @@ class OutboundClickController extends AbstractController
                 [
                     'brand_id' => (int) $row['brand_id'],
                     'link_id'  => $id,
-                    'created'  => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+                    'created'  => $created,
                     'type'     => LinkTypeClassifier::classify($url),
                     'host'     => mb_substr((string) parse_url($url, PHP_URL_HOST), 0, 255) ?: null,
                     'locale'   => $request->getLocale(),
@@ -105,6 +106,9 @@ class OutboundClickController extends AbstractController
                 'UPDATE brand SET outbound_click_count = outbound_click_count + 1 WHERE id = :id',
                 ['id' => (int) $row['brand_id']],
             );
+            $db->executeStatement("UPDATE brand_moderation SET first_click_at=?
+                WHERE brand_id=? AND observed=1 AND source='self_register' AND first_click_at IS NULL",
+                [$created, $row['brand_id']]);
         }
 
         $resp = new RedirectResponse($url, 302);
