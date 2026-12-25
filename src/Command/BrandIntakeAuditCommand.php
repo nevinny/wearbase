@@ -21,6 +21,8 @@ final class BrandIntakeAuditCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         foreach ($this->intake->audit() as $row) {
+            // Стабильный порядок полей для построчной сверки двух выгрузок.
+            ksort($row);
             $output->writeln(json_encode($row, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), OutputInterface::OUTPUT_RAW);
         }
 

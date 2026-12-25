@@ -8,6 +8,8 @@ use App\Entity\Brand;
 use App\Entity\BrandClaim;
 use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
+use App\Entity\Product;
+use App\Entity\ProductImage;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
@@ -68,18 +70,32 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
                 }
                 if ($live) {
                     $target->setPublishedAt(new \DateTime());
+                    $product = (new Product())->setBrand($target)->setTitle("Product $i");
+                    $em->persist($product);
+                    $em->persist((new ProductImage())->setProduct($product)->setPreview('test.jpg')
+                        ->setTitle('Test')->setSlug("photo-$i"));
                 }
                 $em->persist((new BrandUser())->setBrand($target)->setUser($owner)->setRole('owner')->setAcceptedAt(new \DateTimeImmutable()));
                 $em->flush();
                 $ids[$mod->getId()] = $target->getId();
             }
             $tester = new CommandTester((new Application(self::$kernel))->find('app:brand:intake-audit'));
+            $changes = $em->getConnection()->fetchOne('SELECT total_changes()');
             $tester->execute([]);
             $tester->assertCommandIsSuccessful();
+            $first = $tester->getDisplay();
+            $tester->execute([]);
+            self::assertSame($first, $tester->getDisplay());
+            self::assertSame($changes, $em->getConnection()->fetchOne('SELECT total_changes()'));
             $rows = array_map(fn ($s) => json_decode($s, true, 512, JSON_THROW_ON_ERROR), explode("\n", trim($tester->getDisplay())));
             self::assertSame($ids, array_column($rows, 'target_id', 'id'));
             self::assertEquals(['published'=>7, 'transferred'=>2, 'archived'=>2, 'queued'=>1], array_count_values(array_column($rows, 'outcome')));
             self::assertCount(3, array_filter(array_column($rows, 'email_verified_at')));
+            self::assertContains('review_publication', $rows[1]['proposals']);
+            self::assertSame(1, $rows[3]['product_photos']);
+            self::assertSame(['publication', 'photos', 'permission'], $rows[11]['promotion_blockers']);
+            self::assertSame(['authority', 'price', 'seller'], $rows[11]['sales_blockers']);
+            self::assertContains('links', $rows[11]['catalog_blockers']);
             self::assertStringNotContainsString('@example.org', $tester->getDisplay());
         } finally {
             $em->rollback();

@@ -4,8 +4,16 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Entity\Brand;
+use App\Entity\BrandModeration;
+use App\Entity\BrandUser;
+use App\Entity\Product;
+use App\Entity\SellerLegalEntity;
 use App\Service\Moderation\ModerationLabels;
+use App\Service\Moderation\ModerationPolicy;
+use App\Service\Social\BrandGalleryImages;
 use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class BrandIntakeRepository
 {
@@ -17,14 +25,19 @@ final readonly class BrandIntakeRepository
         'closed' => 'Завершено',
     ];
 
-    public function __construct(private Connection $db) {}
+    public function __construct(
+        private Connection $db,
+        private EntityManagerInterface $em,
+        private BrandGalleryImages $gallery,
+    ) {}
 
     /** Одна запись на саморегистрацию, включая архив и удалённые дубли. */
     public function audit(): array
     {
         $rows = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT m.id, b.id AS original_id, b.title, b.status AS original_status,
-                   b.merged_into_id, b.publish_pending, m.status AS moderation, m.admin_note
+                   b.slug AS original_slug, b.merged_into_id, b.publish_pending, m.status AS moderation,
+                   m.verdict, m.analyze_attempts, m.intake_stage, m.admin_note
             FROM brand_moderation m JOIN brand b ON b.id = m.brand_id
             WHERE m.source = 'self_register' ORDER BY m.id
         SQL);
@@ -36,8 +49,14 @@ final readonly class BrandIntakeRepository
                        (SELECT COUNT(*) FROM brand_user o WHERE o.brand_id=b.id AND o.role='owner'
                         AND o.accepted_at IS NOT NULL) AS owners,
                        (SELECT COUNT(*) FROM product p WHERE p.brand_id=b.id) AS products,
-                       u.user_id AS owner_id, c.email_verified_at, cl.id AS claim_id,
-                       t.code AS tariff, s.status AS subscription_status, s.current_period_end
+                       (SELECT COUNT(*) FROM product p WHERE p.brand_id=b.id AND p.status='active') AS active_products,
+                       (SELECT COUNT(DISTINCT COALESCE(NULLIF(i.image,''),NULLIF(i.preview,'')))
+                          FROM product_image i JOIN product p ON p.id=i.product_id
+                         WHERE p.brand_id=b.id AND i.status='active') AS product_photos,
+                       (SELECT COUNT(*) FROM brand_image i WHERE i.brand_id=b.id AND i.status='active') AS gallery_records,
+                       u.id AS membership_id, u.user_id AS owner_id, c.email_verified_at, cl.id AS claim_id,
+                       t.code AS tariff, s.id AS subscription_id, s.status AS subscription_status,
+                       s.current_period_end, s.trial_ends_at
                 FROM brand b
                 LEFT JOIN brand_user u ON u.id=(SELECT MIN(o.id) FROM brand_user o
                     WHERE o.brand_id=b.id AND o.role='owner' AND o.accepted_at IS NOT NULL)
@@ -56,6 +75,33 @@ final readonly class BrandIntakeRepository
                 default => $row['moderation'],
             };
         }
+
+        unset($row);
+        $counts = $this->em->getRepository(Product::class)->pricedCounts(array_column($rows, 'target_id'));
+        foreach ($rows as &$row) {
+            $brand = $this->em->find(Brand::class, $row['target_id']);
+            $review = $this->em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+            $members = $this->em->getRepository(BrandUser::class);
+            $owner = $row['owners'] === 1 ? $members->find($row['membership_id']) : null;
+            $row['authority'] = $owner ? $members->ownerAuthority($owner) : null;
+            $row['priced_products'] = $counts[$row['target_id']] ?? 0;
+            $row['usable_slides'] = count(array_unique($this->gallery->paths($brand)));
+            $seller = $this->em->getRepository(SellerLegalEntity::class)->findActiveForBrand($brand);
+            $row['catalog_blockers'] = ModerationPolicy::forBrand($brand, $review);
+            $row['sales_blockers'] = ModerationPolicy::salesBlockers(
+                $row['authority'], $row['priced_products'] > 0, $seller?->getReadyPrimaryAccount() !== null,
+            );
+            // Отдельного разрешения на фото пока нет. Согласие на рассылку его не заменяет.
+            $row['promotion_blockers'] = ModerationPolicy::promotionBlockers($brand->isPublished(), $row['usable_slides'], false);
+            $row['proposals'] = array_keys(array_filter([
+                'review_publication' => $brand->isPublished() && $row['catalog_blockers'] !== [],
+                'clear_duplicate_pending' => $row['outcome'] === 'transferred' && $row['publish_pending'],
+                'reconcile_trial' => $row['subscription_status'] === 'trial' && $row['trial_ends_at'] !== null
+                    && new \DateTimeImmutable($row['trial_ends_at']) <= new \DateTimeImmutable(),
+            ]));
+            $row['next'] = $this->nextStep($row + ['kind' => 'registration', 'brand_status' => $row['status']]);
+        }
+        unset($row);
 
         return $rows;
     }

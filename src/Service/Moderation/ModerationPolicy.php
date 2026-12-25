@@ -45,16 +45,16 @@ final class ModerationPolicy
         )));
     }
 
-    public static function forBrand(Brand $brand, BrandModeration $review): array
+    public static function forBrand(Brand $brand, ?BrandModeration $review): array
     {
         $official = $brand->getLinks()->exists(static fn ($key, $link) => $link->isPublished()
             && self::officialLink($link->getLinkType(), $link->getLinkUrl()));
         $missing = self::missingFields($brand->getLogo(), $brand->getDescription(), $official);
         // Эти два сигнала можно пересчитать по текущим полям. Остальные требуют проверки.
-        $flags = array_diff($review->getRedFlags() ?? [], ['no_links', 'empty_card']);
+        $flags = array_diff($review?->getRedFlags() ?? [], ['no_links', 'empty_card']);
 
         return self::catalogBlockers(
-            $review->getIdentityMatch(), $brand->getNicheStatus(), $brand->getOriginStatus(), $missing, $flags,
+            $review?->getIdentityMatch(), $brand->getNicheStatus(), $brand->getOriginStatus(), $missing, $flags,
         );
     }
 
