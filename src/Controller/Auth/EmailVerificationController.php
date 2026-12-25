@@ -15,6 +15,11 @@ use Symfony\Component\Routing\Attribute\Route;
 
 class EmailVerificationController extends AbstractController
 {
+    private function dashboard(User $user): Response
+    {
+        return $this->redirectToRoute($user->isBrandManager() ? 'brand_dashboard' : 'account_dashboard');
+    }
+
     #[Route('/verify-email/resend', name: 'app_resend_verification')]
     public function resend(EntityManagerInterface $em, EmailNotifier $emailNotifier): Response
     {
@@ -27,22 +32,24 @@ class EmailVerificationController extends AbstractController
 
         if ($user->isEmailVerified()) {
             $this->addFlash('info', 'Email уже подтверждён');
-            return $this->redirectToRoute('account_dashboard');
+            return $this->dashboard($user);
         }
 
         $token = bin2hex(random_bytes(32));
-        $user->setEmailVerificationToken($token);
-        $em->flush();
-
-        $emailNotifier->send(
+        if (!$emailNotifier->send(
             $user,
             'Подтвердите email — WEARBASE',
             'verify_email',
             ['token' => $token],
-        );
+        )) {
+            $this->addFlash('error', 'Не удалось отправить письмо. Попробуйте позже.');
+            return $this->dashboard($user);
+        }
 
+        $user->setEmailVerificationToken($token);
+        $em->flush();
         $this->addFlash('success', 'Письмо с подтверждением отправлено повторно');
-        return $this->redirectToRoute('account_dashboard');
+        return $this->dashboard($user);
     }
 
     #[Route('/verify-email/{token}', name: 'app_verify_email')]
@@ -59,9 +66,15 @@ class EmailVerificationController extends AbstractController
             return $this->redirectToRoute('app_login');
         }
 
+        $current = $this->getUser();
+        if ($current instanceof User && $current->getId() !== $user->getId()) {
+            $this->addFlash('error', 'Ссылка для другого аккаунта. Выйдите и откройте её повторно.');
+            return $this->dashboard($current);
+        }
+
         if ($user->isEmailVerified()) {
             $this->addFlash('info', 'Email уже подтверждён');
-            return $this->redirectToRoute('account_dashboard');
+            return $current ? $this->dashboard($user) : $this->redirectToRoute('app_login');
         }
 
         $user->setEmailVerifiedAt(new \DateTimeImmutable());
@@ -82,6 +95,6 @@ class EmailVerificationController extends AbstractController
             $this->addFlash('success', "Владение подтверждено! Вы стали владельцем бренда «{$brandTitle}».");
         }
 
-        return $this->redirectToRoute($granted ? 'brand_dashboard' : 'account_dashboard');
+        return $current ? $this->dashboard($user) : $this->redirectToRoute('app_login');
     }
 }
