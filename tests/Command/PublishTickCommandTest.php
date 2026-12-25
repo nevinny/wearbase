@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Command;
 
 use App\Entity\Brand;
+use App\Command\PublishTickCommand;
+use App\Entity\ExternalNotificationOutbox;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Tester\CommandTester;
 use App\Entity\BrandKeyword;
 use App\Entity\BrandLink;
 use App\Entity\BrandModeration;
@@ -52,6 +56,61 @@ class PublishTickCommandTest extends KernelTestCase
             $this->em->rollback();
         }
         parent::tearDown();
+    }
+
+    private function pendingBrand(): Brand
+    {
+        $brand = $this->makeBrand('ready')->queue();
+        $owner = UserFactory::withEmail(self::getContainer(), uniqid('notify-').'@test.local');
+        $this->em->persist((new BrandUser())->setBrand($brand)->setUser($owner)->setRole('owner')->setAcceptedAt(new \DateTimeImmutable()));
+        $this->em->flush();
+
+        return $brand;
+    }
+
+    private function publish(Brand $brand): ?array
+    {
+        $command = self::getContainer()->get(PublishTickCommand::class);
+
+        return (new \ReflectionMethod(PublishTickCommand::class, 'publishCandidate'))->invoke($command, $brand->getId(), new \DateTime());
+    }
+
+    public function testCommittedPublicationDeliversOnceAndRollbackDiscardsMail(): void
+    {
+        $db = $this->em->getConnection();
+        $db->executeStatement("UPDATE external_notification_outbox SET available_at='2099-01-01' WHERE status='pending'");
+        $brand = $this->pendingBrand();
+        $db->beginTransaction();
+        self::assertNotNull($this->publish($brand));
+        $db->rollBack();
+        $this->em->clear();
+        self::assertEmailCount(0);
+        self::assertSame('new', $db->fetchOne('SELECT status FROM brand WHERE id=?', [$brand->getId()]));
+        self::assertSame(0, $this->em->getRepository(ExternalNotificationOutbox::class)->count(['dedupeKey' => 'brand_published:'.$brand->getId().':email']));
+        [, $url] = $this->publish($brand);
+        self::assertNull($this->publish($brand));
+        self::assertEmailCount(0);
+        $worker = new CommandTester((new Application(self::$kernel))->find('app:notification:deliver-outbox'));
+        $worker->execute([]);
+        $worker->execute([]);
+        self::assertEmailCount(1);
+        self::assertEmailHtmlBodyContains(self::getMailerMessage(), $url);
+        self::assertSame('brand_show', self::getContainer()->get('router')->match(parse_url($url, PHP_URL_PATH))['_route']);
+    }
+
+    public function testOutboxFailureRollsBackPublication(): void
+    {
+        $brand = $this->pendingBrand();
+        $db = $this->em->getConnection();
+        $db->executeStatement("CREATE TEMP TRIGGER fail_mail BEFORE INSERT ON external_notification_outbox BEGIN SELECT RAISE(ABORT, 'outbox offline'); END");
+        try {
+            $this->publish($brand);
+            self::fail('Unexpected publication');
+        } catch (\Doctrine\DBAL\Exception $error) {
+            self::assertStringContainsString('outbox offline', $error->getMessage());
+        }
+        self::assertSame('new', $db->fetchOne('SELECT status FROM brand WHERE id=?', [$brand->getId()]));
+        self::assertEmailCount(0);
     }
 
     public function testFinalPublicationGate(): void

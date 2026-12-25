@@ -75,6 +75,23 @@ final class ModerationOwnerNotifier
         return $label;
     }
 
+    public function published(Brand $brand, string $brandUrl): void
+    {
+        if (!$brand->isPublished() || !$brand->getPublishedAt() || $brand->isMerged()) {
+            return;
+        }
+        $owners = $this->brandUsers->findBy(['brand' => $brand, 'role' => BrandUser::ROLE_OWNER]);
+        if (count($owners) !== 1 || !$owners[0]->isAccepted()) {
+            return;
+        }
+        $this->notifier->dispatchOnce(
+            $owners[0]->getUser(), Notification::TYPE_SYSTEM, 'brand_published:'.$brand->getId(),
+            sprintf('Бренд «%s» опубликован', $brand->getTitle()),
+            'Карточка видна покупателям. Проверьте её в каталоге.',
+            ['brand_id' => $brand->getId()], 'brand_published', compact('brand', 'brandUrl'),
+        );
+    }
+
     public function notify(Brand $brand, BrandModeration $moderation): void
     {
         $owner = $this->brandUsers->findOneBy(['brand' => $brand, 'role' => BrandUser::ROLE_OWNER])?->getUser();
@@ -117,7 +134,7 @@ final class ModerationOwnerNotifier
     private function body(BrandModeration $moderation): string
     {
         return match ($moderation->getStatus()) {
-            BrandModeration::STATUS_APPROVED => 'Карточка встала в очередь публикации и появится в каталоге в течение часа.',
+            BrandModeration::STATUS_APPROVED => 'Карточка в очереди. Когда она появится в каталоге, мы пришлём ссылку.',
             BrandModeration::STATUS_REJECTED => $moderation->getAdminNote() ?? 'Карточка отклонена модератором.',
             BrandModeration::STATUS_ARCHIVED => 'Заявку можно вернуть на проверку в любой момент — кнопка «Отправить на повторную проверку» есть в кабинете бренда.',
             default => 'Чтобы опубликовать карточку, дополните её: '

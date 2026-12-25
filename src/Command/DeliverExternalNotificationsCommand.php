@@ -6,6 +6,8 @@ namespace App\Command;
 
 use App\Entity\ExternalNotificationOutbox;
 use App\Entity\BrandModeration;
+use App\Entity\Brand;
+use App\Entity\BrandUser;
 use App\Service\Moderation\ModerationOwnerNotifier;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use App\Entity\Notification;
@@ -110,6 +112,15 @@ class DeliverExternalNotificationsCommand extends Command
 
     private function isStillEnabled(ExternalNotificationOutbox $message): bool
     {
+        if (preg_match('/^brand_published:(\d+):/', $message->getDedupeKey(), $matches)) {
+            $brand = $this->em->find(Brand::class, (int) $matches[1]);
+            $owner = $message->getRecipient();
+            if (!$brand || !$brand->isPublished() || $brand->isMerged()
+                || !$this->em->getRepository(BrandUser::class)->findOneBy(['brand' => $brand, 'user' => $owner, 'role' => BrandUser::ROLE_OWNER])?->isAccepted()
+                || ($message->getChannel() === Notification::CHANNEL_EMAIL && $message->getPayload()['to'] !== $owner->getEmail())) {
+                return false;
+            }
+        }
         $settings = $this->settings->findOneBy([
             'user' => $message->getRecipient(),
             'eventType' => $message->getNotificationType(),

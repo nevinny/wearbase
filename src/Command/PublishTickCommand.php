@@ -4,9 +4,10 @@ namespace App\Command;
 
 use App\Entity\Brand;
 use App\Entity\BrandModeration;
-use App\Entity\BrandUser;
-use App\Entity\Notification;
-use App\Notification\NotificationDispatcher;
+use App\Notification\RegistrationTelegram;
+use App\Service\Moderation\ModerationOwnerNotifier;
+use Doctrine\DBAL\LockMode;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use App\Service\Moderation\ModerationPolicy;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
@@ -72,7 +73,9 @@ class PublishTickCommand extends Command
         private readonly \App\Notification\AdminNotifier $notifier,
         private readonly \App\Service\BrandActionSigner $actionSigner,
         private readonly \App\Repository\BrandRepository $brands,
-        private readonly NotificationDispatcher $userNotifier,
+        private readonly ModerationOwnerNotifier $owners,
+        private readonly UrlGeneratorInterface $urls,
+        private readonly RegistrationTelegram $registrations,
         private readonly \App\Service\PublishTickJitter $jitter,
         #[Autowire('%env(default::PUBLISH_LAUNCH_DATE)%')]
         private readonly ?string $launchDate,
@@ -167,51 +170,15 @@ class PublishTickCommand extends Command
         $tgLines = [];
         $tgButtons = []; // по одной кнопке-ссылке «🚫 Скрыть» на бренд (подписанный URL → BrandModerationController)
         foreach ($ids as $id) {
-            $brand = $this->em->find(Brand::class, (int) $id);
-            if ($brand === null) {
-                continue;
-            }
-            $review = $this->em->getRepository(BrandModeration::class)->findOneByBrand($brand);
-            if (!ModerationPolicy::canPublish($brand, $review)) {
+            $result = $this->publishCandidate((int) $id, new \DateTime('now', $tz));
+            if (!$result) {
                 $io->warning(sprintf('Бренд #%d требует повторной проверки.', $id));
-                if ($review?->getSource() === BrandModeration::SOURCE_SELF_REGISTER && !$brand->isMerged()
-                    && $review->getStatus() === BrandModeration::STATUS_APPROVED && $brand->getStatus() === Statuses::New) {
-                    $brand->setPublishPending(false);
-                    $review->setStatus(BrandModeration::STATUS_QUEUED)->setAnalyzeAttempts(0);
-                    $this->em->flush();
-                }
                 continue;
             }
-            // Доменный переход new → active. МСК, как и граница дня в published_today —
-            // иначе на UTC-проде счёт published_today съезжает на 3ч.
-            $brand->publish(new \DateTime('now', $tz));
-            $url = 'https://wearbase.ru/ru/brands/' . rawurlencode((string) $brand->getSlug());
-
-            // Письмо владельцу саморег-бренда (brand_user role=owner) — «карточка опубликована».
-            // Каталожные бренды без владельца просто не находят получателя — dispatch не идёт.
-            // dedupe встроен в dispatchOnce (recipient+dedupeKey) — повторный тик по той же
-            // карточке письмо не задублирует. Fail-open: сбой уведомления публикацию не ломает
-            // (тот же паттерн, что и ТГ-уведомление ниже).
-            try {
-                $owner = $this->em->getRepository(BrandUser::class)
-                    ->findOneBy(['brand' => $brand, 'role' => BrandUser::ROLE_OWNER])
-                    ?->getUser();
-                if ($owner !== null) {
-                    $this->userNotifier->dispatchOnce(
-                        $owner,
-                        Notification::TYPE_SYSTEM,
-                        sprintf('brand_published:%d', $brand->getId()),
-                        sprintf('Бренд «%s» опубликован', $brand->getTitle()),
-                        'Карточка появилась в каталоге WEARBASE и теперь видна покупателям.',
-                        ['brand_id' => $brand->getId()],
-                        'brand_published',
-                        ['brand' => $brand, 'brandUrl' => $url, 'dashboardUrl' => 'https://wearbase.ru/brand/dashboard'],
-                    );
-                }
-            } catch (\Throwable) {
+            [$brand, $url, $review] = $result;
+            if ($review?->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+                $this->registrations->sync($review->getId());
             }
-
-            $this->em->flush();
 
             // Вплетение в жёсткий граф перелинковки: исходящие рёбра + гарантия
             // входящих (страница не рождается сиротой). Fail-open: SQL-fallback
@@ -265,6 +232,35 @@ class PublishTickCommand extends Command
         $io->success(sprintf('Опубликовано брендов: %d', $published));
 
         return Command::SUCCESS;
+    }
+
+    /** Карточка и отложенное уведомление фиксируются одной транзакцией. */
+    private function publishCandidate(int $id, \DateTime $now): ?array
+    {
+        return $this->em->wrapInTransaction(function () use ($id, $now): ?array {
+            $brand = $this->em->find(Brand::class, $id, LockMode::PESSIMISTIC_WRITE);
+            if (!$brand) {
+                return null;
+            }
+            $this->em->refresh($brand, LockMode::PESSIMISTIC_WRITE);
+            $review = $this->em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+            if ($review) {
+                $this->em->refresh($review, LockMode::PESSIMISTIC_WRITE);
+            }
+            if (!ModerationPolicy::canPublish($brand, $review)) {
+                if ($review?->getSource() === BrandModeration::SOURCE_SELF_REGISTER && !$brand->isMerged()
+                    && $review->getStatus() === BrandModeration::STATUS_APPROVED && $brand->getStatus() === Statuses::New) {
+                    $brand->setPublishPending(false);
+                    $review->requestReview(\DateTimeImmutable::createFromMutable($now), \DateTimeImmutable::createFromMutable($now));
+                }
+                return null;
+            }
+            $brand->publish($now);
+            $url = $this->urls->generate('brand_show', ['_locale' => 'ru', 'slug' => $brand->getSlug()], UrlGeneratorInterface::ABSOLUTE_URL);
+            $this->owners->published($brand, $url);
+
+            return [$brand, $url, $review];
+        });
     }
 
     /**

@@ -12,7 +12,7 @@
 {% elseif moderation.status == 'approved' %}
     <h2 style="margin-top:0;font-size:18px;">✅ Бренд «{{ brand.title }}» одобрен</h2>
     <p style="color:#555;line-height:1.6;">
-        Карточка встала в очередь публикации и появится в каталоге в течение часа.
+        Карточка в очереди. Когда она появится в каталоге, мы пришлём ссылку.
     </p>
 {% elseif moderation.status == 'rejected' %}
     <h2 style="margin-top:0;font-size:18px;">Карточка «{{ brand.title }}» отклонена</h2>
