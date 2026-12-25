@@ -25,7 +25,7 @@ class SubscriptionRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('s')
             ->andWhere('s.currentPeriodStart <= :now AND s.currentPeriodEnd > :now')
-            ->andWhere('s.status = :active OR (s.status = :trial AND s.trialEndsAt > :now)')
+            ->andWhere('s.status = :active OR (s.status = :trial AND (s.trialEndsAt IS NULL OR s.trialEndsAt > :now))')
             ->setParameter('active', Subscription::STATUS_ACTIVE)
             ->setParameter('trial', Subscription::STATUS_TRIAL)
             ->setParameter('now', $now);

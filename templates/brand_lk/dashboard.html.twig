@@ -29,7 +29,7 @@
 {% if subscription is not null and subscription.isOnTrial %}
 <div class="mb-5 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-800">
     ℹ️
-    Пробный период до {{ subscription.trialEndsAt|date('d.m.Y') }} · тариф «{{ subscription.tariff.name }}».
+    Пробный период до {{ subscription.effectiveEnd|date('d.m.Y') }} · тариф «{{ subscription.tariff.name }}».
     <a href="{{ path('brand_setting') }}" class="font-semibold underline hover:no-underline">Тарифы</a>
 </div>
 {% endif %}

@@ -23,7 +23,7 @@
                     {% endif %}
                     <p class="mt-2 text-xs text-gray-500">
                         {% if subscription.active %}
-                            Действует до {{ subscription.currentPeriodEnd|date('d.m.Y') }}
+                            Действует до {{ subscription.effectiveEnd|date('d.m.Y') }}
                         {% else %}
                             Пробный период окончен. Доступны базовые функции бесплатного тарифа.
                         {% endif %}
