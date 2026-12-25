@@ -25,6 +25,33 @@
     </div>
 </div>
 
+<section class="mb-6 rounded-2xl bg-white p-5 shadow-sm" id="reels">
+    <h2 class="mb-2 text-sm font-semibold">Ролик о вашем бренде</h2>
+    <p>Загрузите пять своих фотографий товаров. Для ролика нужно от {{ constant('App\\Service\\Social\\BrandGalleryImages::MIN_SLIDES') }} до {{ constant('App\\Service\\Social\\BrandGalleryImages::MAX_SLIDES') }} разных кадров. Редактор проверит материалы до публикации.</p>
+    {% for product in brand.products %}
+        <a class="block py-1 underline" href="{{ path('brand_product_images', {id: product.id}) }}">Добавить фото товара «{{ product.title }}»</a>
+    {% endfor %}
+    {% if canPermit %}
+        <form id="reels-permission" method="post" action="{{ path('brand_media_reels') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('reels_' ~ brand.id) }}">
+            {% if permission %}<p class="my-3">Разрешение действует с {{ permission.createdAt|date('d.m.Y H:i') }}.</p>{% endif %}
+            <div class="my-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+            {% for key, uri in materials %}
+                <label><img class="h-40 w-full rounded-lg object-cover" loading="lazy" src="{{ uri }}" alt="">
+                    <input type="checkbox" name="materials[]" value="{{ key }}" {{ permission and key in permission.materials|keys ? 'checked' }}> Кадр {{ loop.index }}</label>
+            {% endfor %}
+            </div>
+            <label><input type="checkbox" name="confirm" value="1"> {{ constant('App\\Entity\\ReelsConsent::TEXT') }}</label>
+            <div class="mt-4 flex flex-wrap gap-3">
+                <button type="submit" name="decision" value="grant" class="rounded-lg bg-gray-900 px-4 py-2 text-white">Разрешить выбранные фото</button>
+                <button type="submit" name="decision" value="{{ permission ? 'revoke' : 'decline' }}">{{ permission ? 'Отозвать разрешение' : 'Отказаться' }}</button>
+            </div>
+        </form>
+    {% else %}
+        <p>Дать разрешение может владелец с подтверждёнными полномочиями и почтой.</p>
+    {% endif %}
+</section>
+
 <div class="overflow-hidden rounded-2xl bg-white shadow-sm">
     <div class="border-b border-gray-100 px-5 py-3 text-sm font-semibold">
         Галерея ({{ images|length }})

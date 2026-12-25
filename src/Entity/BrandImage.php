@@ -57,6 +57,11 @@ class BrandImage
     #[ORM\Column(type: 'datetime', nullable: true)]
     private ?\DateTimeInterface $frameCheckedAt = null;
 
+    public function materialKey(): string
+    {
+        return 'brand:'.$this->id;
+    }
+
     public function getId(): ?int
     {
         return $this->id;

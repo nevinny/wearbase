@@ -12,6 +12,7 @@ use App\Entity\SellerLegalEntity;
 use App\Service\Moderation\ModerationLabels;
 use App\Service\Moderation\ModerationPolicy;
 use App\Service\Social\BrandGalleryImages;
+use App\Service\Social\ReelsPermissions;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -36,6 +37,7 @@ final readonly class BrandIntakeRepository
         private Connection $db,
         private EntityManagerInterface $em,
         private BrandGalleryImages $gallery,
+        private ReelsPermissions $permissions,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(int:INTAKE_INACTIVE_DAYS)%')]
         private int $inactiveDays,
     ) {}
@@ -148,8 +150,7 @@ final readonly class BrandIntakeRepository
             $row['sales_blockers'] = ModerationPolicy::salesBlockers(
                 $row['authority'], $row['priced_products'] > 0, $seller?->getReadyPrimaryAccount() !== null,
             );
-            // Отдельного разрешения на фото пока нет. Согласие на рассылку его не заменяет.
-            $row['promotion_blockers'] = ModerationPolicy::promotionBlockers($brand->isPublished(), $row['usable_slides'], false);
+            $row['promotion_blockers'] = $this->permissions->blockers($brand, $row['usable_slides']);
             $row['proposals'] = array_keys(array_filter([
                 'review_publication' => $brand->isPublished() && $row['catalog_blockers'] !== [],
                 'clear_duplicate_pending' => $row['outcome'] === 'transferred' && $row['publish_pending']

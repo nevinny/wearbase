@@ -10,6 +10,7 @@ use App\Repository\BrandModerationRepository;
 use App\Repository\BrandTrafficRepository;
 use App\Service\Moderation\ModerationPolicy;
 use App\Service\Social\BrandGalleryImages;
+use App\Service\Social\ReelsPermissions;
 use App\Entity\Subscription;
 use App\Repository\BrandUserRepository;
 use App\Repository\OrderRepository;
@@ -38,6 +39,7 @@ class BrandDashboardController extends AbstractController
         ProductIntentClickRepository $intentClicks,
         BrandModerationRepository $moderations,
         BrandGalleryImages $gallery,
+        ReelsPermissions $permissions,
         BrandTrafficRepository $traffic,
         \Symfony\Component\HttpFoundation\Request $request,
     ): Response {
@@ -71,9 +73,7 @@ class BrandDashboardController extends AbstractController
                     $membership ? $this->brandUserRepository->ownerAuthority($membership) : null,
                     isset($priced[$brand->getId()]), $paymentReady,
                 ),
-                'promotion' => ModerationPolicy::promotionBlockers(
-                    $brand->isPublished(), count(array_unique($gallery->paths($brand))), false,
-                ),
+                'promotion' => $permissions->blockers($brand, count(array_unique($gallery->paths($brand)))),
             ];
         }
 

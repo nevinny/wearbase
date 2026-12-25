@@ -50,6 +50,11 @@ class ProductImage
     #[ORM\Column(options: ['default' => false])]
     private bool $isMain = false;
 
+    public function materialKey(): string
+    {
+        return 'product:'.$this->id;
+    }
+
     public function getId(): ?int
     {
         return $this->id;
