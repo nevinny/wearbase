@@ -9,7 +9,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity]
 #[ORM\UniqueConstraint(name: 'uniq_brand_day_event', columns: ['brand_id', 'day', 'event_type'])]
 #[ORM\Index(name: 'idx_event_start', columns: ['event_type', 'day'])]
-final class BrandEventDaily
+class BrandEventDaily
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
     private ?int $id = null;
