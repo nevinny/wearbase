@@ -5,6 +5,7 @@ namespace App\Service\Outreach;
 use App\Entity\Brand;
 use App\Entity\BrandOutreach;
 use App\Repository\BrandOutreachRepository;
+use App\Service\Support\EmailDomain;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -398,13 +399,6 @@ class BrandOutreachMailer
         return $status;
     }
 
-    /** Free-провайдеры — у мелких брендов норма, домен бренда с ними не сравниваем. */
-    private const FREE_EMAIL_PROVIDERS = [
-        'gmail.com', 'yandex.ru', 'ya.ru', 'yandex.com', 'mail.ru', 'bk.ru', 'list.ru',
-        'inbox.ru', 'internet.ru', 'rambler.ru', 'icloud.com', 'me.com', 'outlook.com',
-        'hotmail.com', 'proton.me', 'protonmail.com',
-    ];
-
     /**
      * Email на «брендовом» домене, не совпадающем с own-site бренда → подозрение на чужую
      * сущность (Majestic). True = НЕ слать. Free-провайдеры и отсутствие own-site → допускаем.
@@ -412,7 +406,7 @@ class BrandOutreachMailer
     private function emailDomainMismatch(Brand $brand, string $email): bool
     {
         $emailDomain = $this->registrableDomain((string) strrchr($email, '@'));
-        if ($emailDomain === '' || in_array($emailDomain, self::FREE_EMAIL_PROVIDERS, true)) {
+        if ($emailDomain === '' || in_array($emailDomain, EmailDomain::FREE_EMAIL_PROVIDERS, true)) {
             return false;
         }
 
