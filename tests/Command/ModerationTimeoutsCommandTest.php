@@ -87,6 +87,11 @@ class ModerationTimeoutsCommandTest extends KernelTestCase
     {
         $c = self::getContainer();
         $owners = $c->get(ModerationOwnerNotifier::class);
+        // Общая тестовая БД содержит и чужие задания. tearDown откатит изоляцию.
+        $this->em->getConnection()->executeStatement(
+            'UPDATE external_notification_outbox SET available_at = ? WHERE status = ?',
+            [(new \DateTimeImmutable('+1 day'))->format('Y-m-d H:i:s'), ExternalNotificationOutbox::STATUS_PENDING],
+        );
         $reviews = [];
         foreach ([true, false] as $verifiedAfterQueue) {
             [$brand, $user, $review] = $this->brandWithModeration('reviewed');
@@ -102,7 +107,7 @@ class ModerationTimeoutsCommandTest extends KernelTestCase
             $reviews[] = $review;
         }
         $email = $this->createMock(\App\Notification\EmailNotifier::class);
-        $email->expects(self::once())->method('sendHtml')->willReturn(false);
+        $email->expects(self::once())->method('sendHtml')->with($user->getEmail())->willReturn(false);
         $worker = new CommandTester(new \App\Command\DeliverExternalNotificationsCommand(
             $c->get(\App\Repository\ExternalNotificationOutboxRepository::class),
             $c->get(\App\Repository\NotificationSettingsRepository::class), $email,
