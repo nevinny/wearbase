@@ -68,6 +68,9 @@ class BrandLkControllerTest extends AuthenticatedWebTestCase
         // Brand LK использует компактный app.html.twig (без «WEARBASE» в шапке);
         // проверяем, что отрендерился именно дашборд бренда.
         $this->assertSelectorTextContains('body', 'Дашборд');
+        self::assertSelectorExists('button[aria-controls="brand-navigation"][aria-expanded="false"]');
+        self::assertSelectorExists('#brand-navigation a[href="/brand/media"]');
+        self::assertSelectorExists('#brand-navigation a[href="/brand/notifications"]');
     }
 
     /**
