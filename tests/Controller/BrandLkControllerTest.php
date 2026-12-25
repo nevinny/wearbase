@@ -97,6 +97,8 @@ class BrandLkControllerTest extends AuthenticatedWebTestCase
 
         $this->assertResponseIsSuccessful();
         $this->assertSelectorTextContains('body', 'Карточка на проверке');
+        self::assertSelectorExists('[data-readiness] progress[value="0"]');
+        self::assertSelectorExists('[data-readiness] a[href="/brand/links"]');
     }
 
     public function testBrandProfileLoads(): void

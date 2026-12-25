@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Controller\BrandLk;
 
+use App\Entity\BrandModeration;
 use App\Entity\Order;
+use App\Repository\BrandModerationRepository;
+use App\Service\Moderation\ModerationPolicy;
+use App\Service\Social\BrandGalleryImages;
 use App\Entity\Subscription;
 use App\Repository\BrandUserRepository;
 use App\Repository\OrderRepository;
@@ -31,6 +35,8 @@ class BrandDashboardController extends AbstractController
         ProductRepository           $productRepository,
         SellerLegalEntityRepository $legalEntities,
         ProductIntentClickRepository $intentClicks,
+        BrandModerationRepository $moderations,
+        BrandGalleryImages $gallery,
     ): Response {
         $brand = $this->getActiveBrand();
 
@@ -42,7 +48,29 @@ class BrandDashboardController extends AbstractController
         $activeLegalEntity = $legalEntities->findActiveForBrand($brand);
         $paymentReady = $activeLegalEntity?->getReadyPrimaryAccount() !== null;
 
+        $readiness = null;
+        $review = $moderations->findOneByBrand($brand);
+        if ($review?->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+            $blockers = ModerationPolicy::forBrand($brand, $review);
+            $fields = ['links' => 'Сайт или социальная сеть', 'logo' => 'Логотип', 'description' => 'Описание'];
+            $missing = array_intersect_key($fields, array_flip($blockers));
+            $priced = $productRepository->pricedCounts([$brand->getId()]);
+            $membership = $this->brandUserRepository->findOneBy(['brand' => $brand, 'user' => $this->getUser()]);
+            $readiness = [
+                'fields' => $fields, 'missing' => $missing, 'next' => array_key_first($missing),
+                'checks' => array_diff($blockers, array_keys($fields)),
+                'sales' => ModerationPolicy::salesBlockers(
+                    $membership ? $this->brandUserRepository->ownerAuthority($membership) : null,
+                    isset($priced[$brand->getId()]), $paymentReady,
+                ),
+                'promotion' => ModerationPolicy::promotionBlockers(
+                    $brand->isPublished(), count(array_unique($gallery->paths($brand))), false,
+                ),
+            ];
+        }
+
         return $this->render('brand_lk/dashboard.html.twig', [
+            'readiness' => $readiness,
             'brand'              => $brand,
             'new_orders'         => $newOrders,
             'recent_orders'      => $recentOrders,

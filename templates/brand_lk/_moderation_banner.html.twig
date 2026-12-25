@@ -1,7 +1,47 @@
 {# Статус премодерации самрег-карточки. До этого владелец не видел вообще ничего:
    карточка не в каталоге, причина неизвестна, что делать — непонятно. #}
 {% set mod = brand_moderation() %}
-{% if mod and not brand.isPublished %}
+{% if readiness and mod %}
+    {% set labels = {queued: 'Карточка на проверке', reviewed: 'Ожидает решения', approved: 'Ожидает публикации', changes_requested: 'Нужны исправления', rejected: 'Карточка отклонена', archived: 'Заявка отложена'} %}
+    {% set total = readiness.fields|length %}
+    {% set completed = total - readiness.missing|length %}
+    <section data-readiness class="mb-5 rounded-xl bg-white p-5 text-sm shadow-sm" aria-labelledby="readiness-heading">
+        <h2 id="readiness-heading" class="text-lg font-bold">{{ brand.isPublished ? 'Карточка опубликована' : labels[mod.status] }}</h2>
+        <p class="mt-2">Заполнено {{ completed }} из {{ total }}</p>
+        <progress class="mt-2 w-full" aria-label="Готовность профиля" max="{{ total }}" value="{{ completed }}"></progress>
+        <ul class="my-3 flex flex-wrap gap-3">
+            {% for key, label in readiness.fields %}
+                <li>{{ key in readiness.missing|keys ? '○' : '✓' }} {{ label }}</li>
+            {% endfor %}
+        </ul>
+        {% if not brand.isPublished and mod.status == 'rejected' %}
+            <p>{{ mod.adminNote }} Обратитесь в поддержку для пересмотра.</p>
+        {% elseif not brand.isPublished and (mod.status == 'archived' or (mod.status == 'changes_requested' and not readiness.next)) %}
+            <form method="post" action="{{ path('brand_moderation_resubmit') }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('moderation_resubmit') }}">
+                <button class="rounded-lg bg-gray-900 px-3 py-2 text-white" type="submit">Отправить на повторную проверку</button>
+            </form>
+        {% elseif readiness.next %}
+            <a class="inline-block rounded-lg bg-gray-900 px-3 py-2 text-white" href="{{ readiness.next == 'links' ? path('brand_links') : path('brand_profile') ~ '#' ~ readiness.next }}">{{ {links: 'Добавить сайт или социальную сеть', logo: 'Загрузить логотип', description: 'Добавить описание'}[readiness.next] }}</a>
+        {% elseif not app.user.emailVerified %}
+            <a class="underline" href="{{ path('app_resend_verification') }}">Получить письмо для подтверждения почты</a>
+        {% elseif brand.isPublished %}
+            <a class="underline" href="{{ path('brand_show', {slug: brand.slug, _locale:'ru'}) }}">Открыть карточку</a>
+        {% elseif readiness.checks %}
+            <p>Редакция проверит бренд и его происхождение. Заполнять поля повторно не нужно.</p>
+        {% endif %}
+        <div class="mt-4 grid gap-3 border-t border-gray-100 pt-3 md:grid-cols-2">
+            <p><a class="font-semibold underline" href="{{ path('brand_products') }}">Товары и продажи</a><br>
+                {{ 'price' in readiness.sales ? 'Добавьте товар с ценой.' : 'Цена указана.' }}
+                {% if 'authority' in readiness.sales %}Подтвердите полномочия.{% endif %}
+                {% if 'seller' in readiness.sales %}Настройте приём оплаты.{% endif %}</p>
+            <p><a class="font-semibold underline" href="{{ path('brand_media') }}">Продвижение</a><br>
+                {% if 'publication' in readiness.promotion %}После публикации карточки.{% endif %}
+                {% if 'photos' in readiness.promotion %}Добавьте фотографии.{% endif %}
+                {% if 'permission' in readiness.promotion %}Для ролика нужно отдельное разрешение.{% endif %}</p>
+        </div>
+    </section>
+{% elseif mod and not brand.isPublished %}
     {% set missing = moderation_missing(mod.missing) %}
     {% set flags = moderation_flags(mod.redFlags) %}
     {% set needs_work = mod.status in ['reviewed', 'changes_requested'] and (missing or flags) %}
