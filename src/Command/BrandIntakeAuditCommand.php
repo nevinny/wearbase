@@ -22,12 +22,17 @@ final class BrandIntakeAuditCommand extends Command
 
     protected function configure(): void
     {
-        $this->addOption('weekly', null, InputOption::VALUE_NONE, 'Семь суток с момента регистрации, по неделям');
+        $this->addOption('weekly', null, InputOption::VALUE_NONE, 'Семь суток с момента регистрации, по неделям')
+            ->addOption('first-complete', null, InputOption::VALUE_NONE, 'Первая наблюдаемая неделя после завершения всех семидневных окон');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $rows = $input->getOption('weekly') ? $this->intake->weekly($this->clock->now()) : $this->intake->audit();
+        $first = $input->getOption('first-complete');
+        $rows = $first || $input->getOption('weekly') ? $this->intake->weekly($this->clock->now()) : $this->intake->audit();
+        if ($first) {
+            $rows = [$this->firstComplete($rows)];
+        }
         foreach ($rows as $row) {
             // Стабильный порядок полей для построчной сверки двух выгрузок.
             ksort($row);
@@ -35,5 +40,19 @@ final class BrandIntakeAuditCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    private function firstComplete(array $weeks): array
+    {
+        foreach ($weeks as $week) {
+            if ($week['pending']) {
+                return ['state' => 'pending', 'week' => $week['week'], 'pending' => $week['pending'], 'rate' => null];
+            }
+            if ($week['eligible']) {
+                return ['state' => 'ready'] + $week;
+            }
+        }
+
+        return ['state' => 'no_observations', 'week' => null, 'rate' => null];
     }
 }
