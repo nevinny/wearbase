@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\BrandLk;
 
+use App\Entity\BrandDatapoint;
 use App\Form\BrandLk\BrandProfileFormType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -20,10 +21,23 @@ class BrandProfileController extends BrandDashboardController
     ): Response {
         $brand = $this->getActiveBrand();
         $form  = $this->createForm(BrandProfileFormType::class, $brand);
+        $before = $em->getUnitOfWork()->getOriginalEntityData($brand);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $em->flush();
+            $em->wrapInTransaction(static function () use ($em, $brand, $before, $form): void {
+                $em->lock($brand, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+                $points = $em->getRepository(BrandDatapoint::class);
+                foreach (['title', 'description', 'anons', 'city', 'email', 'phone', 'address'] as $key) {
+                    if ($form->get($key)->isSubmitted() && ($before[$key] ?? null) !== $brand->{'get'.ucfirst($key)}()) {
+                        $points->markOwnerField($brand, $key);
+                    }
+                }
+                $logo = $form->get('logoFile');
+                if ($brand->getLogoFile() || ($logo->has('delete') && $logo->get('delete')->getData())) {
+                    $points->markOwnerField($brand, 'logo');
+                }
+            });
             $this->addFlash('success', 'Профиль обновлён');
             return $this->redirectToRoute('brand_profile');
         }

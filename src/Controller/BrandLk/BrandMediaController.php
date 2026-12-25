@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\BrandLk;
 
 use App\Entity\BrandImage;
+use App\Entity\BrandDatapoint;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -83,6 +84,9 @@ class BrandMediaController extends BrandDashboardController
             $uploaded++;
         }
 
+        if ($uploaded) {
+            $em->getRepository(BrandDatapoint::class)->markOwnerField($brand, 'gallery');
+        }
         $em->flush();
 
         return $this->json([
@@ -107,6 +111,7 @@ class BrandMediaController extends BrandDashboardController
             return $this->json(['error' => 'Forbidden'], 403);
         }
 
+        $em->getRepository(BrandDatapoint::class)->markOwnerField($brand, 'gallery');
         $em->remove($image);
         $em->flush();
 
@@ -137,6 +142,9 @@ class BrandMediaController extends BrandDashboardController
             }
         }
 
+        if (array_intersect($order, array_keys($imagesById))) {
+            $em->getRepository(BrandDatapoint::class)->markOwnerField($brand, 'gallery');
+        }
         $em->flush();
 
         return $this->json(['ok' => true]);

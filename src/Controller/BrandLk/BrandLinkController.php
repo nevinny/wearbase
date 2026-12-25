@@ -85,10 +85,11 @@ class BrandLinkController extends BrandDashboardController
                 $link->setSlug(substr(md5($link->getLinkType() . $link->getLinkUrl()), 0, 24));
                 $em->persist($link);
             }
-            $em->flush(); // link.id нужен для datapoint'ов новой ссылки
-
-            $em->getRepository(BrandDatapoint::class)->markOwnerLink($link);
-            $em->flush();
+            $em->wrapInTransaction(static function () use ($em, $brand, $link): void {
+                $em->lock($brand, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+                $em->flush();
+                $em->getRepository(BrandDatapoint::class)->markOwnerLink($link);
+            });
 
             $this->addFlash('success', $isNew ? 'Ссылка добавлена.' : 'Ссылка обновлена.');
 
@@ -119,6 +120,7 @@ class BrandLinkController extends BrandDashboardController
         }
 
         // Правило проекта: НИКАКОГО физического DELETE от пользователя — только soft.
+        $em->getRepository(BrandDatapoint::class)->markOwnerLink($link);
         $link->setStatus(Statuses::Deleted);
         $em->flush();
 

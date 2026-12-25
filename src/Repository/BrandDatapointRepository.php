@@ -20,13 +20,25 @@ class BrandDatapointRepository extends ServiceEntityRepository
     public function markOwnerLink(\App\Entity\BrandLink $link): void
     {
         foreach (BrandDatapoint::FIELDS[BrandDatapoint::TYPE_LINK] as $field) {
-            $this->getOrCreate($link->getBrand(), BrandDatapoint::TYPE_LINK, $link->getId(), $field)
+            $this->markOwner($link->getBrand(), BrandDatapoint::TYPE_LINK, $link->getId(), $field);
+        }
+    }
+
+    public function markOwnerField(Brand $brand, string $field): void
+    {
+        $type = in_array($field, BrandDatapoint::FIELDS[BrandDatapoint::TYPE_CONTACT], true)
+            ? BrandDatapoint::TYPE_CONTACT : BrandDatapoint::TYPE_PROFILE;
+        $this->markOwner($brand, $type, null, $field);
+    }
+
+    private function markOwner(Brand $brand, string $type, ?int $targetId, string $field): void
+    {
+        $this->getOrCreate($brand, $type, $targetId, $field)
                 ->setProvenance(BrandDatapoint::PROV_OWNER)
                 ->setOwnerEditedAt(new \DateTime())
                 ->setState(BrandDatapoint::STATE_ACTIVE)
                 ->setConfirmCount(0)->setRejectCount(0)->setRejectWindow(0)
                 ->setQueuedRevalidateAt(null);
-        }
     }
 
     /** Ленивое создание: строки нет = enrichment/active по умолчанию. */
@@ -78,7 +90,7 @@ class BrandDatapointRepository extends ServiceEntityRepository
     /** Точка с provenance=owner? (owner-guard в BrandIngestService) */
     public function isOwnerProvenance(Brand $brand, string $targetType, ?int $targetId, string $field): bool
     {
-        return $this->count([
+        return $brand->getId() !== null && $this->count([
             'brand'      => $brand,
             'targetType' => $targetType,
             'targetId'   => $targetId,

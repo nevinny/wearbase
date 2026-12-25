@@ -3,6 +3,7 @@
 namespace App\Service\Agent;
 
 use App\Entity\Brand;
+use App\Entity\BrandDatapoint;
 use App\Entity\BrandFaq;
 use App\Entity\BrandKeyword;
 use App\Entity\BrandLink;
@@ -42,7 +43,10 @@ class BrandIngestService
 
         return $this->em->wrapInTransaction(function () use ($payload, $slug): array {
             /** @var Brand|null $brand */
-            $brand = $this->em->getRepository(Brand::class)->findOneBy(['slug' => $slug]);
+            $brand = $this->em->getRepository(Brand::class)->createQueryBuilder('b')
+                ->where('b.slug = :slug')->setParameter('slug', $slug)->getQuery()
+                ->setLockMode(\Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE)
+                ->setHint(\Doctrine\ORM\Query::HINT_REFRESH, true)->getOneOrNullResult();
             $isNew = $brand === null;
 
             $version = (int) ($payload['agent_sync_version'] ?? 1);
@@ -55,18 +59,19 @@ class BrandIngestService
                 $this->em->persist($brand);
             }
 
-            $brand->setTitle((string) $payload['title'])
-                ->setAgentSyncVersion($version);
+            $dpRepo = $this->em->getRepository(BrandDatapoint::class);
+            $brand->setAgentSyncVersion($version);
 
             // Скалярные поля — только присланные (не затираем не-присланное null'ами).
             foreach ([
+                'title'        => 'setTitle',
                 'city'         => 'setCity',
                 'country'      => 'setCountry',
                 'foundingYear' => 'setFoundingYear',
                 'description'  => 'setDescription',
                 'anons'        => 'setAnons',
             ] as $key => $setter) {
-                if (array_key_exists($key, $payload)) {
+                if (array_key_exists($key, $payload) && !$dpRepo->isOwnerProvenance($brand, BrandDatapoint::TYPE_PROFILE, null, $key)) {
                     $brand->{$setter}($payload[$key] !== null ? (string) $payload[$key] : null);
                 }
             }
@@ -105,9 +110,6 @@ class BrandIngestService
             // Owner-guard: поля с provenance=owner (правка владельца через ЛК) НЕ затираем
             // ре-обогащением — guard независим от agent_sync_version (owner-правки на проде
             // версию не бампают). Дизайн: tasktracker «краудсорс-валидация».
-            /** @var \App\Repository\BrandDatapointRepository $dpRepo */
-            $dpRepo = $this->em->getRepository(\App\Entity\BrandDatapoint::class);
-
             $contacts = $payload['contacts'] ?? [];
             foreach (['email' => 'setEmail', 'phone' => 'setPhone', 'address' => 'setAddress'] as $key => $setter) {
                 if (isset($contacts[$key])
@@ -116,7 +118,8 @@ class BrandIngestService
                 }
             }
 
-            if (isset($payload['logo']['filename'], $payload['logo']['content_base64'])) {
+            if (isset($payload['logo']['filename'], $payload['logo']['content_base64'])
+                && !$dpRepo->isOwnerProvenance($brand, BrandDatapoint::TYPE_PROFILE, null, 'logo')) {
                 $this->applyLogo($brand, (string) $payload['logo']['filename'], (string) $payload['logo']['content_base64']);
             }
 
@@ -347,16 +350,18 @@ class BrandIngestService
     {
         /** @var \App\Repository\BrandDatapointRepository $dpRepo */
         $dpRepo = $this->em->getRepository(\App\Entity\BrandDatapoint::class);
-        foreach ($brand->getLinks() as $existing) {
+        $protected = [];
+        foreach ($this->em->getRepository(BrandLink::class)->findBy(['brand' => $brand]) as $existing) {
             // Ссылку, внесённую/подтверждённую владельцем, ре-обогащение не трогает.
-            if ($dpRepo->isOwnerProvenance($brand, \App\Entity\BrandDatapoint::TYPE_LINK, $existing->getId(), 'url')) {
+            if ($dpRepo->isOwnerProvenance($brand, \App\Entity\BrandDatapoint::TYPE_LINK, $existing->getId(), 'url') || $existing->getStatus() === Statuses::Deleted) {
+                $protected[mb_strtolower(rtrim((string) $existing->getLinkUrl(), '/'))] = true;
                 continue;
             }
             $this->em->remove($existing);
         }
         foreach (array_slice($rows, 0, 20) as $row) {
             $url = trim((string) ($row['url'] ?? ''));
-            if ($url === '' || !str_starts_with($url, 'http')) {
+            if ($url === '' || !str_starts_with($url, 'http') || isset($protected[mb_strtolower(rtrim($url, '/'))])) {
                 continue;
             }
             $type = isset($row['type']) ? mb_substr((string) $row['type'], 0, 32) : 'other';
