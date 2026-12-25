@@ -38,7 +38,7 @@
                             <span class="rounded px-2 py-0.5 text-xs font-semibold {{ member.role == 'owner' ? 'bg-gray-900 text-white' : 'border border-gray-200 bg-gray-100 text-gray-700' }}">
                                 {{ member.role == 'owner' ? 'Владелец' : 'Менеджер' }}
                             </span>
-                            {% if member.user != app.user and member.role != 'owner' %}
+                            {% if can_manage and member.user != app.user and member.role != 'owner' %}
                             <form method="post"
                                   action="{{ path('brand_team_member_remove', {id: member.id}) }}"
                                   onsubmit="return confirm('Удалить участника из команды?')">
@@ -63,6 +63,7 @@
     </div>
 
     <div class="flex flex-col gap-4">
+        {% if can_manage %}
 
         <div class="overflow-hidden rounded-2xl bg-white shadow-sm">
             <div class="border-b border-gray-100 px-5 py-3 text-sm font-semibold">Пригласить участника</div>
@@ -97,6 +98,9 @@
             </div>
         </div>
 
+        {% else %}
+            <p role="status">Изменять состав команды может только подтверждённый владелец бренда.</p>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

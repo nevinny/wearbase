@@ -11,6 +11,7 @@ use App\Entity\ProductVariant;
 use App\Repository\ProductCategoryRepository;
 use App\Repository\ProductRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\String\Slugger\SluggerInterface;
 
@@ -69,7 +70,7 @@ class ProductImportService
 
     // ── Public API ────────────────────────────────────────────────────────────
 
-    public function import(UploadedFile $file, Brand $brand): array
+    public function import(UploadedFile $file, Brand $brand, bool $canPublish = true): array
     {
         $this->errors  = [];
         $this->created = 0;
@@ -98,7 +99,7 @@ class ProductImportService
             return $this->result();
         }
 
-        $this->processRows($rows, $brand);
+        $this->processRows($rows, $brand, $canPublish);
         $this->em->flush();
 
         return $this->result();
@@ -222,7 +223,7 @@ class ProductImportService
 
     // ── Processing ────────────────────────────────────────────────────────────
 
-    private function processRows(array $rows, Brand $brand): void
+    private function processRows(array $rows, Brand $brand, bool $canPublish): void
     {
         /** @var Product[] $productCache title → Product */
         $productCache = [];
@@ -277,6 +278,9 @@ class ProductImportService
 
                 if ($product === null) {
                     $product = new Product();
+                    if (!$canPublish) {
+                        $product->setStatus(Statuses::Disabled);
+                    }
                     $product->setBrand($brand);
                     $product->setTitle($title);
                     $product->setSlug($this->generateUniqueSlug($title, $brand));
