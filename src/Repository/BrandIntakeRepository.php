@@ -19,6 +19,65 @@ final readonly class BrandIntakeRepository
 
     public function __construct(private Connection $db) {}
 
+    /** Одна запись на саморегистрацию, включая архив и удалённые дубли. */
+    public function audit(): array
+    {
+        $rows = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT m.id, b.id AS original_id, b.title, b.status AS original_status,
+                   b.merged_into_id, b.publish_pending, m.status AS moderation, m.admin_note
+            FROM brand_moderation m JOIN brand b ON b.id = m.brand_id
+            WHERE m.source = 'self_register' ORDER BY m.id
+        SQL);
+        foreach ($rows as &$row) {
+            $target = $row['merged_into_id'] ?? $this->legacyClaimTarget($row) ?? $row['original_id'];
+            unset($row['admin_note']);
+            $row += $this->db->fetchAssociative(<<<'SQL'
+                SELECT b.id AS target_id, b.slug, b.status, b.published_at,
+                       (SELECT COUNT(*) FROM brand_user o WHERE o.brand_id=b.id AND o.role='owner'
+                        AND o.accepted_at IS NOT NULL) AS owners,
+                       (SELECT COUNT(*) FROM product p WHERE p.brand_id=b.id) AS products,
+                       u.user_id AS owner_id, c.email_verified_at, cl.id AS claim_id,
+                       t.code AS tariff, s.status AS subscription_status, s.current_period_end
+                FROM brand b
+                LEFT JOIN brand_user u ON u.id=(SELECT MIN(o.id) FROM brand_user o
+                    WHERE o.brand_id=b.id AND o.role='owner' AND o.accepted_at IS NOT NULL)
+                LEFT JOIN client c ON c.id=u.user_id
+                LEFT JOIN brand_claim cl ON cl.id=(SELECT MAX(x.id) FROM brand_claim x
+                    WHERE x.brand_id=b.id AND x.user_id=u.user_id AND x.status='approved')
+                LEFT JOIN subscription s ON s.id=(SELECT MAX(x.id) FROM subscription x WHERE x.brand_id=b.id)
+                LEFT JOIN tariff t ON t.id=s.tariff_id
+                WHERE b.id=?
+            SQL, [$target]);
+            $row['outcome'] = match (true) {
+                $row['moderation'] === 'archived' => 'archived',
+                $row['owners'] !== 1 => 'check_owners',
+                $row['original_id'] !== $target => $row['claim_id'] && $row['status'] === 'active' ? 'transferred' : 'check_merge',
+                $row['status'] === 'active' && $row['published_at'] !== null => 'published',
+                default => $row['moderation'],
+            };
+        }
+
+        return $rows;
+    }
+
+    // Исторические переносы без merged_into_id. Нужны явная ссылка на claim,
+    // совпадающее название и действующий владелец. Только для отчёта.
+    private function legacyClaimTarget(array $row): ?int
+    {
+        if ($row['original_status'] !== 'deleted'
+            || !preg_match('/\bclaim\s*#?\s*(\d+)\b/iu', $row['admin_note'] ?? '', $match)) {
+            return null;
+        }
+        $id = $this->db->fetchOne(<<<'SQL'
+            SELECT b.id FROM brand_claim cl JOIN brand b ON b.id=cl.brand_id
+            JOIN brand_user u ON u.brand_id=b.id AND u.user_id=cl.user_id
+            WHERE cl.id=? AND cl.status='approved' AND u.role='owner' AND u.accepted_at IS NOT NULL
+                AND b.title=? AND b.status='active'
+        SQL, [$match[1], $row['title']]);
+
+        return $id === false ? null : (int) $id;
+    }
+
     /** @return list<array<string, mixed>> */
     public function all(): array
     {
