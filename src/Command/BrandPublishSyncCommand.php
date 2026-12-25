@@ -113,9 +113,20 @@ class BrandPublishSyncCommand extends Command
                 continue;
             }
 
+            $conflict = null;
+            if (($item['status'] ?? 'active') !== 'active' || !empty($item['merged_into_id'])) {
+                $conflictSlugs[] = $slug.' — недоступная исходная карточка';
+                $io->progressAdvance();
+                continue;
+            }
             $brand = !empty($item['self_register'])
-                ? $this->mirror->sync($item, $dryRun)
+                ? $this->mirror->sync($item, $dryRun, $conflict)
                 : $this->em->getRepository(Brand::class)->findOneBy(['slug' => $slug, 'mirrorProdId' => null]);
+            if ($conflict !== null) {
+                $conflictSlugs[] = $slug.' — '.$conflict;
+                $io->progressAdvance();
+                continue;
+            }
             if ($brand === null) {
                 $missing++;
                 if ($output->isVerbose()) {
@@ -125,7 +136,7 @@ class BrandPublishSyncCommand extends Command
                 continue;
             }
 
-            if (in_array($brand->getStatus(), [Statuses::Deleted, Statuses::System], true)) {
+            if ($brand->isMerged() || in_array($brand->getStatus(), [Statuses::Deleted, Statuses::System], true)) {
                 // Удалён/системный на Mac, а на проде active — реальный рассинхрон,
                 // активировать вслепую нельзя (нужно ручное решение).
                 $conflictSlugs[] = $slug;
@@ -186,12 +197,12 @@ class BrandPublishSyncCommand extends Command
                 ['Синхронизировано', $dryRun ? $wouldSync : $synced],
                 ['Уже актуальны', $already],
                 ['Нет на Mac', $missing],
-                ['Конфликт (deleted/system)', count($conflictSlugs)],
+                ['Требуют сверки', count($conflictSlugs)],
             ],
         );
 
         if ($conflictSlugs !== []) {
-            $io->warning('Опубликованы на проде, но на Mac в deleted/system статусе — разобраться вручную:');
+            $io->warning('Пропущены до ручной сверки:');
             $io->listing($conflictSlugs);
         }
 

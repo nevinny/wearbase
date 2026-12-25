@@ -14,19 +14,26 @@ final readonly class SelfRegistrationMirror
     public function __construct(private EntityManagerInterface $em) {}
 
     /** Продовый ID стабилен при переименовании. Совпадение slug не доказывает тождество. */
-    public function sync(array $item, bool $dryRun = false): ?Brand
+    public function sync(array $item, bool $dryRun = false, ?string &$conflict = null): ?Brand
     {
+        $conflict = null;
         $id = (int) ($item['prod_id'] ?? $item['brand_id'] ?? 0);
         $slug = trim((string) ($item['slug'] ?? ''));
-        if ($id <= 0 || $slug === '' || empty($item['title']) || !empty($item['merged_into_id'])
+        if ($id <= 0 || $slug === '' || empty($item['title']) || !empty($item['merged_into_id']) || !empty($item['closed_at'])
             || !in_array($item['status'] ?? null, ['new', 'active'], true)) {
+            $conflict = 'недоступная исходная карточка';
             return null;
         }
         $repo = $this->em->getRepository(Brand::class);
         $brand = $repo->findOneBy(['mirrorProdId' => $id]);
         $collision = $repo->findOneBy(['slug' => $slug]);
-        if (($collision && $collision !== $brand) || $brand?->isMerged()
+        if ($collision && $collision !== $brand) {
+            $conflict = 'адрес занят другой карточкой';
+            return null;
+        }
+        if ($brand?->isMerged() || $brand?->isClosed()
             || in_array($brand?->getStatus(), [Statuses::Deleted, Statuses::System], true)) {
+            $conflict = 'локальная карточка недоступна';
             return null;
         }
         if ($dryRun) {
@@ -41,7 +48,10 @@ final readonly class SelfRegistrationMirror
             } elseif (!$this->em->getRepository(BrandRagPipeline::class)->findOneBy(['brand' => $brand])) {
                 $this->em->persist((new BrandRagPipeline())->setBrand($brand));
             }
-            $brand->setSlug($slug)->setTitle($item['title'])->setPublishPending(false);
+            $brand->setSlug($slug)->setPublishPending(false);
+            if (mb_strtolower((string) $brand->getTitle()) !== mb_strtolower($item['title'])) {
+                $brand->setTitle($item['title']);
+            }
             foreach (['city', 'description', 'anons', 'founding_year'] as $field) {
                 if (array_key_exists($field, $item)) {
                     $method = $field === 'founding_year' ? 'setFoundingYear' : 'set'.ucfirst($field);
