@@ -7,6 +7,9 @@ use App\Entity\BrandDatapoint;
 use App\Entity\BrandFaq;
 use App\Entity\BrandKeyword;
 use App\Entity\BrandLink;
+use App\Entity\BrandModeration;
+use App\Service\Support\PublicSource;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use App\Entity\BrandStore;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
@@ -27,7 +30,35 @@ class BrandIngestService
         private readonly EntityManagerInterface $em,
         private readonly string $projectDir,
         private readonly \App\Service\BrandLinkGraphService $linkGraph,
+        #[Autowire('%env(int:ONBOARDING_SUGGESTION_TTL)%')]
+        private readonly int $suggestionTtl,
     ) {
+    }
+
+    public function stageSuggestions(BrandModeration $review, array $rows): void
+    {
+        $previous = $review->getSuggestions();
+        $draft = array_filter($previous, static fn (array $row) => isset($row['decision']));
+        $sources = array_column($review->getEvidence() ?? [], 'url');
+        if ($review->getIdentityMatch() === 'confirmed') {
+            foreach ($rows as $row) {
+                $field = $row['field'] ?? '';
+                $value = $row['value'] ?? null;
+                $source = $row['source'] ?? null;
+                if (!in_array($field, ['description', 'city', 'address', 'phone', 'email', 'foundingYear', 'logo', 'link', 'category', 'style', 'collection'], true)
+                    || !is_string($value) || trim($value) === '' || !is_string($source)
+                    || !in_array($source, $sources, true) || !PublicSource::allows($source)
+                    || (in_array($field, ['logo', 'link'], true) && !PublicSource::allows($value))) {
+                    continue;
+                }
+                $id = hash('sha256', $field . "\0" . $value . "\0" . $source);
+                $draft[$id] ??= compact('field', 'value', 'source') + [
+                    'review' => ($row['review'] ?? true) || $review->getControlProof() !== 'confirmed',
+                    'expires' => $previous[$id]['expires'] ?? time() + $this->suggestionTtl,
+                ];
+            }
+        }
+        $review->setSuggestions($draft);
     }
 
     /**

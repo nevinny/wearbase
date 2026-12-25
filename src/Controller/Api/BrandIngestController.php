@@ -724,6 +724,7 @@ class BrandIngestController extends AbstractController
         Request $request,
         EntityManagerInterface $em,
         RateLimiterFactory $agentApiLimiter,
+        BrandIngestService $ingest,
     ): JsonResponse {
         if (($deny = $this->authorize($request, $agentApiLimiter)) !== null) {
             return $deny;
@@ -744,10 +745,10 @@ class BrandIngestController extends AbstractController
             return $this->json(['status' => 'not_found']);
         }
 
-        return $em->getConnection()->transactional(fn () => $this->saveVerdict($em, $brand, $payload));
+        return $em->getConnection()->transactional(fn () => $this->saveVerdict($em, $brand, $payload, $ingest));
     }
 
-    private function saveVerdict(EntityManagerInterface $em, Brand $brand, array $payload): JsonResponse
+    private function saveVerdict(EntityManagerInterface $em, Brand $brand, array $payload, BrandIngestService $ingest): JsonResponse
     {
         $moderation = $em->getRepository(BrandModeration::class)->findOneByBrand($brand);
         if ($moderation?->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
@@ -779,6 +780,9 @@ class BrandIngestController extends AbstractController
         $moderation->setIdentityMatch(isset($payload['identity_match']) ? (string) $payload['identity_match'] : null);
         $moderation->setControlProof(isset($payload['control_proof']) ? (string) $payload['control_proof'] : null);
         $moderation->setEvidence(is_array($payload['evidence'] ?? null) ? $payload['evidence'] : null);
+        if ($moderation->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+            $ingest->stageSuggestions($moderation, is_array($payload['suggestions'] ?? null) ? $payload['suggestions'] : []);
+        }
         $moderation->setRedFlags(is_array($payload['red_flags'] ?? null) ? $payload['red_flags'] : null);
         $moderation->setMissing(is_array($payload['missing'] ?? null) ? $payload['missing'] : null);
         $moderation->setSummary(isset($payload['summary']) ? mb_substr((string) $payload['summary'], 0, 4000) : null);

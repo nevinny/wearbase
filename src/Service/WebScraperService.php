@@ -2,6 +2,8 @@
 
 namespace App\Service;
 
+use App\Service\Support\PublicSource;
+
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Process\Process;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -113,21 +115,26 @@ class WebScraperService
     /**
      * @return array{url:string,httpStatus:int,html:string}|null null если исключён/не HTML/ошибка
      */
-    public function fetch(string $url): ?array
+    public function fetch(string $url, bool $publicOnly = false): ?array
     {
         // Защитный барьер: НИКОГДА не качаем исключённые домены (в т.ч. wearbase.ru).
         if ($this->urlFilter->isExcluded($url)) {
             return null;
         }
 
+        $options = $publicOnly ? PublicSource::options($url) : [];
+        if ($options === null) {
+            return null;
+        }
+
         try {
-            $response = $this->httpClient->request('GET', $url, [
+            $response = $this->httpClient->request('GET', $url, $options + [
                 'headers'      => ['User-Agent' => $this->userAgent],
                 'timeout'      => self::TIMEOUT,
                 'max_redirects' => 5,
             ]);
             $status = $response->getStatusCode();
-            if ($status >= 400) {
+            if (($publicOnly && $status >= 300) || $status >= 400) {
                 return ['url' => $url, 'httpStatus' => $status, 'html' => ''];
             }
             $contentType = $response->getHeaders(false)['content-type'][0] ?? '';

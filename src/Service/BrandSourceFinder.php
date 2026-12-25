@@ -159,7 +159,7 @@ class BrandSourceFinder
      *
      * @return DiscoveredUrl[]
      */
-    public function discoverTiered(Brand $brand, int $max = 50): array
+    public function discoverTiered(Brand $brand, int $max = 50, bool $publicOnly = false): array
     {
         $title = trim((string) $brand->getTitle());
         $slug  = (string) $brand->getSlug();
@@ -275,7 +275,7 @@ class BrandSourceFinder
                 break;
             }
             $verifyCalls++;
-            if ($this->verifier->verifyUrl($c['url'])) {
+            if ($this->verifier->verifyUrl($c['url'], $publicOnly)) {
                 $t1live[] = $c;
             } else {
                 $t1dead[] = $c;

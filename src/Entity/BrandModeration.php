@@ -111,6 +111,12 @@ class BrandModeration
     #[ORM\Column(length: 32, nullable: true)]
     private ?string $stateHash = null;
 
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $suggestions = null;
+
+    public function getSuggestions(): array { return $this->suggestions ?? []; }
+    public function setSuggestions(array $rows): void { $this->suggestions = $rows; }
+
     public function getStateHash(): ?string { return $this->stateHash; }
     public function getSettleAfter(): ?\DateTimeImmutable { return $this->settleAfter; }
     public function getRecheckRequestedAt(): ?\DateTimeImmutable { return $this->recheckRequestedAt; }

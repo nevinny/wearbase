@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Entity\Brand;
+use App\Entity\BrandLink;
+use App\Service\Support\PublicSource;
 use App\Entity\BrandSourceUrl;
 use App\Notification\AdminNotifier;
 use App\Service\BrandActionSigner;
@@ -267,11 +269,18 @@ class ModerateTickCommand extends Command
         // (зонд {slug}.ru/.com и домена из email) и discoverByContacts() (её searchAnyEngine уже
         // сам глотает сбои движков) ниже работают без поиска. Вердикт постится ВСЕГДА, только с
         // пометкой $searchDown в summary/TG — человек видит, что анализ был неполным.
+        $provided = null;
+        foreach ($item['sources'] ?? [] as $url) {
+            if (is_string($url) && PublicSource::allows($url) && LinkTypeClassifier::classify($url) === 'website') {
+                $brandStub->addLink((new BrandLink())->setLinkUrl($url));
+                $provided ??= new DiscoveredUrl($url, BrandSourceUrl::TYPE_OWN_SITE, 1, 1.0, true);
+            }
+        }
         $searchDown = false;
         try {
-            $discovered = $this->sourceFinder->discoverTiered($brandStub, 20);
+            $discovered = $this->sourceFinder->discoverTiered($brandStub, 20, true);
         } catch (SearxUnavailableException) {
-            $discovered = [];
+            $discovered = $provided ? [$provided] : [];
             $searchDown = true;
         }
 
@@ -349,6 +358,10 @@ class ModerateTickCommand extends Command
             return false;
         }
 
+        if ($item['self_register'] ?? false) {
+            $item['suggestions'] = $this->matcher->suggestions($match, $pages, $links);
+            $links = [];
+        }
         $this->postVerdict($slug, $match, $redFlags, $missing, $summary, $nicheStatus, $originStatus, $verdict, $links, $item);
 
         try {
@@ -371,7 +384,7 @@ class ModerateTickCommand extends Command
             return [[], null, []];
         }
 
-        $main = $this->scraper->fetch($ownSite->url);
+        $main = $this->scraper->fetch($ownSite->url, true);
         if ($main === null || $main['html'] === '') {
             return [[], null, $isSlugGuess ? [] : ['site_unreachable:' . $ownSite->url]];
         }
@@ -380,11 +393,11 @@ class ModerateTickCommand extends Command
         $officialDomain = $this->hostOf($ownSite->url);
 
         $subUrls = array_values(array_filter(
-            $this->scraper->discoverSitePages($ownSite->url, 60),
-            static fn (string $u): bool => (bool) preg_match('~contact|kontakt|about|o-nas|company|kontakty~i', $u),
+            $this->scraper->extractLinks($main['html'], $main['url']),
+            fn (string $u): bool => $this->hostOf($u) === $officialDomain && (bool) preg_match('~contact|kontakt|about|o-nas|company|kontakty~i', $u),
         ));
         foreach (array_slice($subUrls, 0, 5) as $u) {
-            $p = $this->scraper->fetch($u);
+            $p = $this->scraper->fetch($u, true);
             if ($p !== null && $p['html'] !== '') {
                 $pages[] = ['url' => $p['url'], 'html' => $p['html']];
             }
@@ -441,17 +454,12 @@ class ModerateTickCommand extends Command
                 }
                 $type = LinkTypeClassifier::classify($url);
                 if (in_array($type, self::CANDIDATE_LINK_TYPES, true)) {
-                    $found[$url] = $type;
+                    $found[$url] = ['link_type' => $type, 'link_url' => $url, 'source' => $page['url']];
                 }
             }
         }
 
-        $links = [];
-        foreach ($found as $url => $type) {
-            $links[] = ['link_type' => $type, 'link_url' => $url];
-        }
-
-        return $links;
+        return array_values($found);
     }
 
     /**
@@ -489,7 +497,7 @@ class ModerateTickCommand extends Command
                 if ($url === '') {
                     continue;
                 }
-                $page = $this->scraper->fetch($url);
+                $page = $this->scraper->fetch($url, true);
                 if ($page === null || $page['html'] === '') {
                     continue;
                 }
@@ -579,7 +587,7 @@ class ModerateTickCommand extends Command
         $address = $item['address'] ?? null;
 
         foreach ($this->guessDomainCandidates($title, $email) as $url) {
-            $page = $this->scraper->fetch($url);
+            $page = $this->scraper->fetch($url, true);
             if ($page === null || $page['html'] === '') {
                 continue;
             }
@@ -862,6 +870,7 @@ class ModerateTickCommand extends Command
             'niche_status'   => $nicheStatus,
             'origin_status'  => $originStatus,
             'links'          => $links,
+            'suggestions'    => $item['suggestions'] ?? [],
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
         $this->httpClient->request('POST', rtrim((string) $this->prodApiUrl, '/') . '/api/v1/moderation/verdict', [
