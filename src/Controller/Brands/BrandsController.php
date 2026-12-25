@@ -550,10 +550,14 @@ class BrandsController extends AbstractController
             ->andWhere('s.id IS NOT NULL')
             ->setParameter('status', Statuses::Active)
             ->groupBy('s.id')
-            ->orderBy('cnt', 'DESC')
-            ->setMaxResults(10);
+            ->orderBy('cnt', 'DESC');
         $repo->excludeForeignOrigin($stylesQb);
         $styles = $stylesQb->getQuery()->getResult();
+        // Ноябрь–март: горнолыжный хаб первым — по числу брендов он в топ-10 сам не попадёт.
+        if (in_array((int) date('n'), [11, 12, 1, 2, 3], true)) {
+            usort($styles, static fn (array $a, array $b): int => ($b['slug'] === 'ski-snowboard') <=> ($a['slug'] === 'ski-snowboard'));
+        }
+        $styles = array_slice($styles, 0, 10);
 
         $totalBrandsQb = $repo->createQueryBuilder('b')
             ->select('COUNT(b.id)')
