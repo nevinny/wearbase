@@ -288,6 +288,15 @@ class BrandIngestService
             throw new \InvalidArgumentException("Недопустимое расширение логотипа: {$ext}");
         }
 
+        if ($brand->getId() && $this->em->getRepository(BrandModeration::class)
+            ->findOneByBrand($brand)?->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
+            $info = @getimagesizefromstring($bytes);
+            $expected = $ext === 'jpg' ? 'jpeg' : $ext;
+            if ($ext === 'svg' || !$info || image_type_to_extension($info[2], false) !== $expected) {
+                return;
+            }
+        }
+
         // Имя генерим сами (slug-уникальное) — никакого доверия присланному filename (traversal).
         $safeName = $brand->getSlug() . '-' . substr(sha1($bytes), 0, 8) . '.' . $ext;
         $dir = $this->projectDir . '/public_html/images/logos';
