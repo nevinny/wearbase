@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Entity\Brand;
+use App\Service\Moderation\SelfRegistrationMirror;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -46,6 +47,7 @@ class BrandPublishSyncCommand extends Command
         private readonly ?string $prodApiUrl,
         #[Autowire('%env(default::AGENT_API_TOKEN)%')]
         private readonly ?string $apiToken,
+        private readonly SelfRegistrationMirror $mirror,
     ) {
         parent::__construct();
     }
@@ -78,6 +80,7 @@ class BrandPublishSyncCommand extends Command
                     'timeout' => self::TIMEOUT_SEC,
                 ],
             );
+            $items = $response->toArray()['items'] ?? [];
         } catch (\Throwable $e) {
             $io->error('Запрос к проду не прошёл: ' . $e->getMessage());
             return Command::FAILURE;
@@ -88,7 +91,6 @@ class BrandPublishSyncCommand extends Command
             return Command::FAILURE;
         }
 
-        $items = $response->toArray(false)['items'] ?? [];
         if (!is_array($items) || $items === []) {
             $io->success('Прод ничего не вернул — синкать нечего.');
             return Command::SUCCESS;
@@ -111,7 +113,9 @@ class BrandPublishSyncCommand extends Command
                 continue;
             }
 
-            $brand = $this->em->getRepository(Brand::class)->findOneBy(['slug' => $slug]);
+            $brand = !empty($item['self_register'])
+                ? $this->mirror->sync($item, $dryRun)
+                : $this->em->getRepository(Brand::class)->findOneBy(['slug' => $slug, 'mirrorProdId' => null]);
             if ($brand === null) {
                 $missing++;
                 if ($output->isVerbose()) {

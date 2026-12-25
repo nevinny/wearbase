@@ -78,6 +78,7 @@ class ModerateTickCommandTest extends TestCase
             'token',
             'secret',
             $projectDir ?? sys_get_temp_dir(),
+            new \App\Service\Moderation\SelfRegistrationMirror($em ?? $this->createMock(EntityManagerInterface::class)),
         );
     }
 
@@ -582,6 +583,7 @@ class ModerateTickCommandTest extends TestCase
             'token',
             'secret',
             sys_get_temp_dir(),
+            new \App\Service\Moderation\SelfRegistrationMirror($em),
         );
 
         $this->assertSame(['duplicate_candidate:title~rishi-store'], $this->invoke($command, 'duplicateFlags', ['Rishi', null, 'rishi']));

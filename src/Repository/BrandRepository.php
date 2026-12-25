@@ -704,7 +704,7 @@ class BrandRepository extends ServiceEntityRepository
         return $this->getEntityManager()->getConnection()->fetchFirstColumn(
             "SELECT b.id FROM brand b
               LEFT JOIN brand_keyword k ON k.brand_id = b.id
-             WHERE b.status = 'new' AND b.publish_pending = 1
+             WHERE b.status = 'new' AND b.publish_pending = 1 AND b.mirror_prod_id IS NULL
                AND (b.niche_status IS NULL OR b.niche_status <> 'off')
                AND (b.origin_status IS NULL OR b.origin_status NOT IN ('foreign', 'unknown'))
              GROUP BY b.id
@@ -732,7 +732,7 @@ class BrandRepository extends ServiceEntityRepository
     {
         return (int) $this->getEntityManager()->getConnection()->fetchOne(
             "SELECT COUNT(*) FROM brand b
-             WHERE b.status = 'new' AND b.publish_pending = 1
+             WHERE b.status = 'new' AND b.publish_pending = 1 AND b.mirror_prod_id IS NULL
                AND (b.niche_status IS NULL OR b.niche_status <> 'off')
                AND (b.origin_status IS NULL OR b.origin_status NOT IN ('foreign', 'unknown'))",
         );

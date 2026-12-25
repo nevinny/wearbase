@@ -602,26 +602,29 @@ class BrandIngestController extends AbstractController
             // 294 легаси-бренда (сид 11.2025) активны на витрине, но предшествуют дрипу
             // и published_at у них NULL. Полный синк должен видеть весь active-набор.
             $rows = $em->getConnection()->fetchAllAssociative(
-                "SELECT id, slug, title, published_at FROM brand WHERE status = 'active' ORDER BY published_at DESC, id DESC",
+                "SELECT id, slug, title, published_at, status, merged_into_id FROM brand WHERE status = 'active' ORDER BY published_at DESC, id DESC",
             );
         } else {
             $hours = max(1, min(168, $hours));
             $since = (new \DateTime('now', new \DateTimeZone('Europe/Moscow')))->modify("-{$hours} hours")->format('Y-m-d H:i:s');
             $rows = $em->getConnection()->fetchAllAssociative(
-                'SELECT id, slug, title, published_at FROM brand WHERE published_at >= ? ORDER BY published_at DESC',
+                'SELECT id, slug, title, published_at, status, merged_into_id FROM brand WHERE published_at >= ? ORDER BY published_at DESC',
                 [$since],
             );
         }
 
-        // Ключ сопоставления с dev — slug (prod brand.id ≠ dev brand.id, свой autoincrement,
-        // см. BrandIngestService: матчинг по slug), поэтому id переименован в prod_id и
-        // не первым полем — только для аудита на стороне прода.
+        $selfRegistered = array_flip($em->getConnection()->fetchFirstColumn(
+            "SELECT brand_id FROM brand_moderation WHERE source='self_register'"
+        ));
         $items = array_map(static fn (array $r) => [
             'slug'         => $r['slug'],
             'title'        => $r['title'],
             'published_at' => $r['published_at'],
             'url'          => 'https://wearbase.ru/ru/brands/' . rawurlencode((string) $r['slug']),
             'prod_id'      => (int) $r['id'],
+            'self_register' => isset($selfRegistered[$r['id']]),
+            'merged_into_id' => $r['merged_into_id'],
+            'status' => $r['status'],
         ], $rows);
 
         return $this->json(['hours' => $hours, 'since' => $since, 'count' => count($items), 'items' => $items]);
@@ -650,7 +653,7 @@ class BrandIngestController extends AbstractController
 
         $sql = "SELECT b.id, b.title, b.slug, b.status, b.email, b.phone, b.address, b.city,
                        b.description, b.anons, b.logo, b.founding_year, b.created_at AS registered_at,
-                       bm.id AS moderation_id, bm.analyze_attempts, bm.state_hash,
+                       bm.id AS moderation_id, bm.analyze_attempts, bm.state_hash, bm.source, b.merged_into_id,
                        (SELECT COUNT(*) FROM brand_link  bl WHERE bl.brand_id = b.id) AS link_count,
                        (SELECT COUNT(*) FROM brand_image bi WHERE bi.brand_id = b.id) AS image_count,
                        (SELECT COUNT(*) FROM product p WHERE p.brand_id = b.id) AS product_count,
@@ -662,13 +665,14 @@ class BrandIngestController extends AbstractController
                  WHERE " . ($id !== null ? 'b.id = ' . (int) $id : "bm.status = 'queued' AND (bm.settle_after IS NULL OR bm.settle_after <= :now)")
             . ' ORDER BY bm.created_at ASC LIMIT ' . $limit;
 
-        $official = [];
+        $official = $sources = [];
         // Одним запросом для страницы очереди. Общее число ссылок оставляем старым клиентам.
         $rows = $em->getConnection()->fetchAllAssociative($sql, $id !== null ? [] : ['now' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')]);
         $priced = $products->pricedCounts(array_column($rows, 'id'));
         foreach ($em->getRepository(BrandLink::class)->findBy(['brand' => array_column($rows, 'id'), 'status' => Statuses::Active]) as $link) {
             if (ModerationPolicy::officialLink($link->getLinkType(), $link->getLinkUrl())) {
                 $official[$link->getBrand()->getId()] = true;
+                $sources[$link->getBrand()->getId()][] = $link->getLinkUrl();
             }
         }
 
@@ -686,10 +690,13 @@ class BrandIngestController extends AbstractController
             'logo'                 => $r['logo'],
             'founding_year'        => $r['founding_year'],
             'registered_at'        => $r['registered_at'],
+            'self_register'        => $r['source'] === BrandModeration::SOURCE_SELF_REGISTER,
+            'merged_into_id'       => $r['merged_into_id'],
             'state_hash'           => $r['state_hash'],
             'moderation_id'        => (int) $r['moderation_id'],
             'analyze_attempts'     => (int) $r['analyze_attempts'],
             'link_count'           => (int) $r['link_count'],
+            'sources'              => $sources[$r['id']] ?? [],
             'has_official_link'    => isset($official[$r['id']]),
             'image_count'          => (int) $r['image_count'],
             'product_count'        => (int) $r['product_count'],

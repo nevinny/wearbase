@@ -12,6 +12,7 @@ use App\Service\BrandSourceFinder;
 use App\Service\BraveSearchClient;
 use App\Service\Discovery\DiscoveredUrl;
 use App\Service\Moderation\ApplicationMatcher;
+use App\Service\Moderation\SelfRegistrationMirror;
 use App\Service\Moderation\ModerationPolicy;
 use App\Service\NearDuplicateDetector;
 use App\Service\SearxClient;
@@ -114,6 +115,7 @@ class ModerateTickCommand extends Command
         private readonly ?string $apiSecret,
         #[Autowire('%kernel.project_dir%')]
         private readonly string $projectDir,
+        private readonly SelfRegistrationMirror $mirror,
     ) {
         parent::__construct();
     }
@@ -254,6 +256,11 @@ class ModerateTickCommand extends Command
             return false;
         }
 
+        $mirror = !empty($item['self_register']) ? $this->mirror->sync($item, $dryRun) : null;
+        if (!empty($item['self_register']) && !$mirror && !$dryRun) {
+            $io->warning('Конфликт идентификаторов или закрытая карточка, требуется ручная сверка.');
+            return false;
+        }
         $brandStub = (new Brand())->setTitle($title)->setSlug($slug !== '' ? $slug : 'stub')->setCity((string) ($item['city'] ?? ''));
 
         // Поиск (SearXNG+Yandex) недоступен целиком — не скипаем бренд: probeDomainCandidates()
@@ -316,7 +323,7 @@ class ModerateTickCommand extends Command
         [$missing, $checklistFlags] = $this->checklist($item, $links);
         $redFlags = array_merge($siteFlags, $checklistFlags, $this->duplicateFlags($title, $ownSite, $slug));
 
-        [$nicheStatus, $originStatus, $note] = $this->classifyOnMacIfMirrored($slug);
+        [$nicheStatus, $originStatus, $note] = $this->classifyOnMacIfMirrored($mirror, $dryRun);
         $verdict = $this->decideVerdict($match, $redFlags, $nicheStatus, $originStatus, $missing);
         if (!empty($item['owner_email']) && empty($item['owner_email_verified'])) {
             $note .= '. Владелец ещё не подтвердил почту';
@@ -726,25 +733,15 @@ class ModerateTickCommand extends Command
         return $flags;
     }
 
-    /**
-     * Ниша/происхождение работают по Mac-БД (app:brand:niche-check/origin-check) — self-reg
-     * бренды живут только на проде, поэтому почти всегда зеркалированной копии на Mac нет и
-     * поля остаются null (зеркалирование — этап 2, здесь НЕ делаем).
-     *
-     * @return array{0:?string,1:?string,2:string}
-     */
-    private function classifyOnMacIfMirrored(string $slug): array
+    /** @return array{0:?string,1:?string,2:string} */
+    private function classifyOnMacIfMirrored(?Brand $brand, bool $dryRun): array
     {
-        if ($slug === '') {
-            return [null, null, 'ниша/происхождение: пустой slug — пропущено'];
-        }
-        $brand = $this->em->getRepository(Brand::class)->findOneBy(['slug' => $slug]);
-        if ($brand === null) {
-            return [null, null, 'ниша/происхождение: бренд не зеркалирован на Mac — не определены (этап 2)'];
+        if (!$brand) {
+            return [null, null, 'нет подтверждённой локальной копии'];
         }
 
         $app = $this->getApplication();
-        if ($app !== null) {
+        if (!$dryRun && $app !== null) {
             $app->find('app:brand:niche-check')->run(new ArrayInput(['--id' => $brand->getId(), '--force' => true]), new NullOutput());
             $app->find('app:brand:origin-check')->run(new ArrayInput(['--id' => $brand->getId(), '--force' => true]), new NullOutput());
             $this->em->refresh($brand);

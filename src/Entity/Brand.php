@@ -257,6 +257,9 @@ class Brand
     #[ORM\JoinColumn(name: 'merged_into_id', referencedColumnName: 'id', nullable: true, onDelete: 'SET NULL')]
     private ?self $mergedInto = null;
 
+    #[ORM\Column(nullable: true, unique: true)]
+    private ?int $mirrorProdId = null;
+
     /** Sequence-версия доставки в агент-API: прод пропускает payload с версией ≤ текущей.
      *  ⚠️ Это НЕ версионирование контента (для истории текста см. BrandContentRevision). */
     #[ORM\Column(options: ['default' => 0])]
@@ -1146,6 +1149,14 @@ class Brand
         return $this->stores->filter(
             static fn(BrandStore $s) => $s->getStatus() !== \Nevinny\AdminCoreBundle\Enum\Statuses::Deleted
         );
+    }
+
+    public function getMirrorProdId(): ?int { return $this->mirrorProdId; }
+
+    public function setMirrorProdId(int $id): static
+    {
+        $this->mirrorProdId = $id;
+        return $this;
     }
 
     public function getAgentSyncVersion(): int

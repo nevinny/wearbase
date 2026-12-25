@@ -179,7 +179,7 @@ class BrandRagPipeline
     public function isPublishReady(): bool
     {
         $b = $this->brand;
-        if ($b === null) {
+        if ($b === null || $b->getMirrorProdId() !== null) {
             return false;
         }
 
