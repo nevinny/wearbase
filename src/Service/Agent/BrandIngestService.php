@@ -4,6 +4,7 @@ namespace App\Service\Agent;
 
 use App\Entity\Brand;
 use App\Entity\BrandDatapoint;
+use App\Entity\BrandAttribute;
 use App\Entity\BrandFaq;
 use App\Entity\BrandKeyword;
 use App\Entity\BrandLink;
@@ -339,17 +340,23 @@ class BrandIngestService
     private function replaceAttributes(Brand $brand, array $rows): void
     {
         // Атрибуты, подтверждённые/правленные на проде (голоса), не затираем ре-доставкой.
-        $this->em->getRepository(\App\Entity\BrandAttribute::class)->deleteEnrichmentForBrand($brand);
+        $attributes = $this->em->getRepository(BrandAttribute::class);
+        $attributes->deleteEnrichmentForBrand($brand);
+        $seen = [];
         foreach (array_slice($rows, 0, 80) as $row) {
             $name  = trim((string) ($row['name'] ?? ''));
             $value = trim((string) ($row['value'] ?? ''));
             if ($name === '' || $value === '') {
                 continue;
             }
-            $this->em->persist((new \App\Entity\BrandAttribute())
-                ->setBrand($brand)
-                ->setName(mb_substr($name, 0, 40))
-                ->setValue(mb_substr($value, 0, 255)));
+            $name = mb_substr($name, 0, 40);
+            $value = mb_substr($value, 0, 255);
+            $key = mb_strtolower($name . "\0" . $value);
+            if (isset($seen[$key]) || $attributes->findOneBy(compact('brand', 'name', 'value'))) {
+                continue;
+            }
+            $seen[$key] = true;
+            $this->em->persist((new BrandAttribute())->setBrand($brand)->setName($name)->setValue($value));
         }
     }
 

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\BrandLk;
 
-use App\Entity\Brand;
+use App\Service\Moderation\BrandSuggestionReview;
 use App\Entity\BrandDatapoint;
 use App\Entity\BrandLink;
 use App\Form\BrandLk\BrandLinkFormType;
@@ -25,10 +25,8 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/brand/links', name: 'brand_links')]
 class BrandLinkController extends BrandDashboardController
 {
-    private const MAX_LINKS_PER_BRAND = 8;
-
     #[Route('', name: '')]
-    public function index(Request $request): Response
+    public function index(Request $request, BrandSuggestionReview $draft): Response
     {
         $brand = $this->getActiveBrand();
 
@@ -41,6 +39,7 @@ class BrandLinkController extends BrandDashboardController
 
         return $this->render('brand_lk/links.html.twig', [
             'brand'    => $brand,
+            'suggestions' => $draft->pending($brand, $this->getUser(), true),
             'links'    => $brand->getActiveLinks(),
             'form'     => $form,
             'editLink' => $editLink,
@@ -63,8 +62,8 @@ class BrandLinkController extends BrandDashboardController
         }
 
         $isNew = $link === null;
-        if ($isNew && $brand->getActiveLinks()->count() >= self::MAX_LINKS_PER_BRAND) {
-            $this->addFlash('danger', sprintf('Можно добавить не больше %d ссылок на бренд.', self::MAX_LINKS_PER_BRAND));
+        if ($isNew && $brand->getActiveLinks()->count() >= BrandLink::MAX_LINKS_PER_BRAND) {
+            $this->addFlash('danger', sprintf('Можно добавить не больше %d ссылок на бренд.', BrandLink::MAX_LINKS_PER_BRAND));
             return $this->redirectToRoute('brand_links');
         }
 
@@ -73,7 +72,7 @@ class BrandLinkController extends BrandDashboardController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            if ($this->isDuplicateUrl($brand, $link)) {
+            if ($link->duplicatesActiveLink($brand)) {
                 $this->addFlash('danger', 'Такая ссылка уже добавлена.');
                 return $this->redirectToRoute('brand_links');
             }
@@ -140,21 +139,5 @@ class BrandLinkController extends BrandDashboardController
         }
 
         return null;
-    }
-
-    /** Дубль по нормализованному URL среди активных ссылок бренда (кроме самой редактируемой). */
-    private function isDuplicateUrl(Brand $brand, BrandLink $link): bool
-    {
-        $normalized = mb_strtolower(rtrim((string) $link->getLinkUrl(), '/'));
-        foreach ($brand->getActiveLinks() as $existing) {
-            if ($existing->getId() === $link->getId()) {
-                continue;
-            }
-            if (mb_strtolower(rtrim((string) $existing->getLinkUrl(), '/')) === $normalized) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\BrandLk;
 
 use App\Entity\BrandDatapoint;
+use App\Service\Moderation\BrandSuggestionReview;
 use App\Form\BrandLk\BrandProfileFormType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -18,6 +19,7 @@ class BrandProfileController extends BrandDashboardController
     public function profile(
         Request $request,
         EntityManagerInterface $em,
+        BrandSuggestionReview $draft,
     ): Response {
         $brand = $this->getActiveBrand();
         $form  = $this->createForm(BrandProfileFormType::class, $brand);
@@ -44,7 +46,25 @@ class BrandProfileController extends BrandDashboardController
 
         return $this->render('brand_lk/profile.html.twig', [
             'brand' => $brand,
+            'suggestions' => $draft->pending($brand, $this->getUser(), false),
             'form'  => $form,
         ]);
+    }
+
+    #[Route('/profile/suggestion/{id}', name: 'suggestion', methods: ['POST'])]
+    public function suggestion(string $id, Request $request, BrandSuggestionReview $draft): Response
+    {
+        $brand = $this->getActiveBrand();
+        if (!$this->isCsrfTokenValid('suggestion_'.$brand->getId().'_'.$id, $request->request->getString('_token'))) {
+            throw $this->createAccessDeniedException();
+        }
+        try {
+            $field = $draft->decide($brand, $this->getUser(), $id, $request->request->getString('action'), $request->request->getString('value'));
+        } catch (\InvalidArgumentException) {
+            $this->addFlash('danger', 'Проверьте значение или заполните поле вручную.');
+            $field = $request->request->getString('section');
+        }
+
+        return $this->redirectToRoute($field === 'link' ? 'brand_links' : 'brand_profile');
     }
 }

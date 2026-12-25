@@ -2,6 +2,8 @@
 
 namespace App\Service;
 
+use App\Service\Support\PublicSource;
+
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface as HttpExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -33,23 +35,31 @@ class LogoFetcher
      *
      * @return array{bytes:string, ext:string, width:int, height:int}|null
      */
-    public function download(string $url, bool $favicon = false): ?array
+    public function download(string $url, bool $favicon = false, bool $publicRaster = false): ?array
     {
         if ($this->urlFilter->isExcluded($url)) {
             return null;
         }
 
+        $options = $publicRaster ? PublicSource::options($url) : [];
+        if ($options === null) {
+            return null;
+        }
         try {
-            $response = $this->httpClient->request('GET', $url, [
+            $response = $this->httpClient->request('GET', $url, $options + [
                 'headers'       => ['User-Agent' => $this->userAgent],
                 'timeout'       => self::TIMEOUT,
                 'max_redirects' => 5,
             ]);
-            if ($response->getStatusCode() >= 400) {
+            if ($response->getStatusCode() >= ($publicRaster ? 300 : 400)) {
                 return null;
             }
             $contentType = strtolower($response->getHeaders(false)['content-type'][0] ?? '');
 
+            if ($publicRaster && str_contains($contentType, 'svg')) {
+                $response->cancel();
+                return null;
+            }
             $bytes = '';
             foreach ($this->httpClient->stream($response) as $chunk) {
                 $bytes .= $chunk->getContent();
@@ -68,7 +78,7 @@ class LogoFetcher
 
         // SVG — вектор: размер не меряем (но проверяем сигнатуру от мусора)
         if (str_contains($contentType, 'svg') || $this->looksLikeSvg($bytes)) {
-            return ['bytes' => $bytes, 'ext' => 'svg', 'width' => 0, 'height' => 0];
+            return $publicRaster ? null : ['bytes' => $bytes, 'ext' => 'svg', 'width' => 0, 'height' => 0];
         }
 
         $info = @getimagesizefromstring($bytes);

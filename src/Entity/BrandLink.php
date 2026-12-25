@@ -13,6 +13,25 @@ use Nevinny\AdminCoreBundle\Entity\Trait\Status;
 class BrandLink
 {
     use DefaultFields, Created, Owner, Status;
+
+    public const MAX_LINKS_PER_BRAND = 8;
+
+    /** Дубль по нормализованному URL среди активных ссылок бренда (кроме самой редактируемой). */
+    public function duplicatesActiveLink(Brand $brand): bool
+    {
+        $normalized = mb_strtolower(rtrim((string) $this->getLinkUrl(), '/'));
+        foreach ($brand->getActiveLinks() as $existing) {
+            if ($existing->getId() === $this->getId()) {
+                continue;
+            }
+            if (mb_strtolower(rtrim((string) $existing->getLinkUrl(), '/')) === $normalized) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]

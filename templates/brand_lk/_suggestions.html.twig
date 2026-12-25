@@ -1,0 +1,24 @@
+{% if suggestions|default([]) %}
+    {% set labels = {description: 'Описание', city: 'Город', address: 'Адрес', phone: 'Телефон', email: 'Почта', foundingYear: 'Год основания', logo: 'Логотип', link: 'Ссылка', style: 'Стиль', category: 'Категория', collection: 'Коллекция'} %}
+    <section class="mb-6 rounded-2xl bg-white p-5 shadow-sm">
+        <h2 class="font-semibold">Предложения для карточки</h2>
+        {% for id, row in suggestions %}
+            <form class="mt-4 border-t pt-3 text-sm" method="post" action="{{ path('brand_suggestion', {id: id}) }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('suggestion_' ~ brand.id ~ '_' ~ id) }}">
+                <input type="hidden" name="section" value="{{ row.field }}">
+                <strong>{{ labels[row.field] }}</strong>{% if row.review %} · Требует проверки{% endif %}
+                <p class="my-2 break-words">{{ row.value }}</p>
+                <a class="break-all text-gray-600 underline" href="{{ row.source }}" target="_blank" rel="noopener noreferrer">Источник — {{ row.source }}</a>
+                <div class="mt-3 flex flex-wrap gap-4">
+                    <button class="font-semibold" name="action" value="accept">Принять</button>
+                    <button name="action" value="skip">Пропустить</button>
+                </div>
+                <details class="mt-2">
+                    <summary class="cursor-pointer">Исправить</summary>
+                    <textarea aria-label="{{ labels[row.field] }}" class="{{ input_class }} mt-2" name="value">{{ row.value }}</textarea>
+                    <button class="mt-2 font-semibold" name="action" value="edit">Сохранить исправление</button>
+                </details>
+            </form>
+        {% endfor %}
+    </section>
+{% endif %}
