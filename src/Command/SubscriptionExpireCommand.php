@@ -10,6 +10,7 @@ use App\Entity\Subscription;
 use App\Notification\NotificationDispatcher;
 use App\Repository\BrandUserRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -23,6 +24,7 @@ class SubscriptionExpireCommand extends Command
         private EntityManagerInterface $em,
         private NotificationDispatcher $dispatcher,
         private BrandUserRepository $brandUserRepo,
+        private ClockInterface $clock,
     ) {
         parent::__construct();
     }
@@ -35,14 +37,14 @@ class SubscriptionExpireCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $now = new \DateTimeImmutable();
+        $now = $this->clock->now();
 
         // Trial → past_due
         $trialExpired = $this->em->createQueryBuilder()
             ->update(Subscription::class, 's')
             ->set('s.status', ':pastDue')
             ->where('s.status = :trial')
-            ->andWhere('s.trialEndsAt < :now')
+            ->andWhere('s.trialEndsAt <= :now OR s.currentPeriodEnd <= :now')
             ->setParameter('pastDue', Subscription::STATUS_PAST_DUE)
             ->setParameter('trial', Subscription::STATUS_TRIAL)
             ->setParameter('now', $now)
@@ -54,16 +56,29 @@ class SubscriptionExpireCommand extends Command
             ->select('s')
             ->from(Subscription::class, 's')
             ->where('s.status = :active')
-            ->andWhere('s.currentPeriodEnd < :now')
+            ->andWhere('s.currentPeriodEnd <= :now')
             ->setParameter('active', Subscription::STATUS_ACTIVE)
             ->setParameter('now', $now)
             ->getQuery()
             ->execute();
 
         // Update status and notify owners
+        $expired = 0;
         foreach ($activeExpired as $subscription) {
-            $subscription->setStatus(Subscription::STATUS_EXPIRED);
-            $this->notifyBrandOwners($subscription);
+            // Оплата или отмена между выборкой и записью имеет приоритет.
+            $changed = $this->em->createQueryBuilder()->update(Subscription::class, 's')
+                ->set('s.status', ':expired')
+                ->where('s.id = :id AND s.status = :active AND s.currentPeriodEnd <= :now')
+                ->setParameter('expired', Subscription::STATUS_EXPIRED)
+                ->setParameter('id', $subscription->getId())
+                ->setParameter('active', Subscription::STATUS_ACTIVE)
+                ->setParameter('now', $now)
+                ->getQuery()->execute();
+            if ($changed) {
+                ++$expired;
+                $this->em->refresh($subscription);
+                $this->notifyBrandOwners($subscription);
+            }
         }
 
         $this->em->flush();
@@ -71,7 +86,7 @@ class SubscriptionExpireCommand extends Command
         $io->success(sprintf(
             'Expired: %d trials → past_due, %d active → expired',
             $trialExpired,
-            count($activeExpired)
+            $expired
         ));
 
         return Command::SUCCESS;

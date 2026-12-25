@@ -124,18 +124,17 @@ class Subscription
      */
     public function getPayments(): Collection { return $this->payments; }
 
-    public function isActive(): bool
+    public function isActive(?\DateTimeImmutable $now = null): bool
     {
-        if ($this->status !== self::STATUS_ACTIVE && $this->status !== self::STATUS_TRIAL) {
-            return false;
-        }
-        return $this->currentPeriodEnd === null || $this->currentPeriodEnd >= new \DateTimeImmutable();
+        $now ??= new \DateTimeImmutable();
+
+        return $this->currentPeriodStart <= $now && $now < $this->currentPeriodEnd
+            && ($this->status === self::STATUS_ACTIVE || ($this->status === self::STATUS_TRIAL
+                && $this->trialEndsAt !== null && $now < $this->trialEndsAt));
     }
 
-    public function isOnTrial(): bool
+    public function isOnTrial(?\DateTimeImmutable $now = null): bool
     {
-        return $this->status === self::STATUS_TRIAL
-            && $this->trialEndsAt !== null
-            && $this->trialEndsAt >= new \DateTimeImmutable();
+        return $this->status === self::STATUS_TRIAL && $this->isActive($now);
     }
 }

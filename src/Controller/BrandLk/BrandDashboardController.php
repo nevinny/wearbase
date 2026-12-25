@@ -77,6 +77,6 @@ class BrandDashboardController extends AbstractController
 
     protected function getActiveSubscription(): ?Subscription
     {
-        return $this->subscriptionRepository->findActiveByBrand($this->getActiveBrand());
+        return $this->subscriptionRepository->findForCabinet($this->getActiveBrand());
     }
 }

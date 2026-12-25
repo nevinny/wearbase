@@ -25,7 +25,8 @@ class SubscriptionFactory
         // просит триал в одной транзакции). Doctrine не умеет биндить сущность без id в DQL и
         // бросает ORMInvalidArgumentException → регистрация падала в 500. Без id подписок
         // существовать не может, поэтому поиск дубля просто пропускаем.
-        $existing = $brand->getId() !== null ? $this->subscriptionRepo->findActiveByBrand($brand) : null;
+        // Пробный период выдаём один раз, в том числе при повторной передаче прав.
+        $existing = $brand->getId() !== null ? $this->subscriptionRepo->findOneBy(['brand' => $brand], ['id' => 'DESC']) : null;
         if ($existing !== null) {
             return $existing;
         }
