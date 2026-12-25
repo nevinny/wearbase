@@ -35,6 +35,17 @@ class BrandRegistrationFormType extends AbstractType
                     ]),
                 ],
             ])
+            ->add('sourceUrl', \Symfony\Component\Form\Extension\Core\Type\UrlType::class, [
+                'mapped' => false,
+                'required' => false,
+                'default_protocol' => 'https',
+                'label' => 'Сайт или социальная сеть',
+                'constraints' => [
+                    new Length(max: 255),
+                    new \Symfony\Component\Validator\Constraints\Url(protocols: ['https', 'http'], requireTld: true),
+                    new \Symfony\Component\Validator\Constraints\Regex(pattern: '~^https?://[^/@\s]+(?:/|$)~i', message: 'Укажите адрес сайта или профиля без логина и пароля.'),
+                ],
+            ])
             ->add('firstName', TextType::class, [
                 'label'       => 'Ваше имя',
                 'attr'        => ['placeholder' => 'Иван'],

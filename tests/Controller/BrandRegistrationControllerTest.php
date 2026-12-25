@@ -27,6 +27,7 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
         $client = static::createClient();
         $client->request('GET', '/register');
         $this->assertResponseIsSuccessful();
+        self::assertSelectorNotExists('input[name="brand_registration_form[sourceUrl]"]');
         $this->assertSelectorNotExists('a[href*="/for-brands/placement"]');
 
         $page = $client->request('GET', '/register?brand=1');
@@ -38,6 +39,41 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
         $client->click($link);
         $this->assertResponseIsSuccessful();
         $this->assertSelectorExists('#lead-form form[action$="/placement/lead"]');
+    }
+
+    public static function sources(): iterable
+    {
+        yield ['atelier.example', 'https://atelier.example', 'website'];
+        yield ['https://vk.com/atelier', 'https://vk.com/atelier', 'vk'];
+        yield ['javascript:alert(1)', null, null];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('sources')]
+    public function testOptionalSource(string $input, ?string $url, ?string $type): void
+    {
+        $client = self::createClient();
+        $page = $client->request('GET', '/register?brand=1');
+        $title = uniqid('Atelier');
+        $payload = ['brand_registration_form' => [
+            'brandTitle' => $title, 'sourceUrl' => $input, 'firstName' => 'Анна',
+            'email' => $title.'@example.org', 'agreeTerms' => '1',
+            'plainPassword' => ['first' => 'Passw0rd!123', 'second' => 'Passw0rd!123'],
+            '_token' => $page->filter('input[name="brand_registration_form[_token]"]')->attr('value'),
+        ], 'cf-turnstile-response' => 'dummy'];
+        $client->request('POST', '/register?brand=1', $payload);
+        $em = self::getContainer()->get('doctrine.orm.entity_manager');
+        $brand = $em->getRepository(\App\Entity\Brand::class)->findOneBy(['title' => $title]);
+        if ($url === null) {
+            self::assertNull($brand);
+            return;
+        }
+        self::assertResponseRedirects();
+        $source = $brand->getLinks()->first();
+        self::assertSame($url, $source->getLinkUrl());
+        self::assertSame($type, $source->getLinkType());
+        self::assertTrue($em->getRepository(\App\Entity\BrandDatapoint::class)->isOwnerProvenance($brand, 'brand_link', $source->getId(), 'url'));
+        $client->request('POST', '/register?brand=1', $payload);
+        self::assertSame(1, $em->getRepository(\App\Entity\Brand::class)->count(['title' => $title]));
     }
 
     public function testBrandRegistrationCreatesAccountBrandAndTrial(): void
@@ -82,6 +118,7 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
         $this->assertSame(BrandUser::ROLE_OWNER, $link->getRole());
         $this->assertSame('Регистрационный Бренд', $link->getBrand()->getTitle());
 
+        self::assertCount(0, $link->getBrand()->getLinks());
         // Премодерация: карточка не должна попадать в каталог/sitemap по факту регистрации —
         // иначе бренд с одним названием минует ниша-гейт и origin-гейт.
         $this->assertSame(Statuses::New, $link->getBrand()->getStatus(), 'Новый бренд публикуется только после модерации');

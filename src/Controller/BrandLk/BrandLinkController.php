@@ -8,7 +8,6 @@ use App\Entity\Brand;
 use App\Entity\BrandDatapoint;
 use App\Entity\BrandLink;
 use App\Form\BrandLk\BrandLinkFormType;
-use App\Repository\BrandDatapointRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Component\HttpFoundation\Request;
@@ -88,7 +87,7 @@ class BrandLinkController extends BrandDashboardController
             }
             $em->flush(); // link.id нужен для datapoint'ов новой ссылки
 
-            $this->markOwnerProvenance($link, $em);
+            $em->getRepository(BrandDatapoint::class)->markOwnerLink($link);
             $em->flush();
 
             $this->addFlash('success', $isNew ? 'Ссылка добавлена.' : 'Ссылка обновлена.');
@@ -155,20 +154,5 @@ class BrandLinkController extends BrandDashboardController
         }
 
         return false;
-    }
-
-    /** Owner-правка: provenance=owner + ownerEditedAt на все поля ссылки, счётчики голосов сбрасываются. */
-    private function markOwnerProvenance(BrandLink $link, EntityManagerInterface $em): void
-    {
-        /** @var BrandDatapointRepository $repo */
-        $repo = $em->getRepository(BrandDatapoint::class);
-        foreach (BrandDatapoint::FIELDS[BrandDatapoint::TYPE_LINK] as $field) {
-            $repo->getOrCreate($link->getBrand(), BrandDatapoint::TYPE_LINK, $link->getId(), $field)
-                ->setProvenance(BrandDatapoint::PROV_OWNER)
-                ->setOwnerEditedAt(new \DateTime())
-                ->setState(BrandDatapoint::STATE_ACTIVE)
-                ->setConfirmCount(0)->setRejectCount(0)->setRejectWindow(0)
-                ->setQueuedRevalidateAt(null);
-        }
     }
 }

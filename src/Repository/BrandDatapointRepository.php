@@ -17,6 +17,18 @@ class BrandDatapointRepository extends ServiceEntityRepository
         parent::__construct($registry, BrandDatapoint::class);
     }
 
+    public function markOwnerLink(\App\Entity\BrandLink $link): void
+    {
+        foreach (BrandDatapoint::FIELDS[BrandDatapoint::TYPE_LINK] as $field) {
+            $this->getOrCreate($link->getBrand(), BrandDatapoint::TYPE_LINK, $link->getId(), $field)
+                ->setProvenance(BrandDatapoint::PROV_OWNER)
+                ->setOwnerEditedAt(new \DateTime())
+                ->setState(BrandDatapoint::STATE_ACTIVE)
+                ->setConfirmCount(0)->setRejectCount(0)->setRejectWindow(0)
+                ->setQueuedRevalidateAt(null);
+        }
+    }
+
     /** Ленивое создание: строки нет = enrichment/active по умолчанию. */
     public function getOrCreate(Brand $brand, string $targetType, ?int $targetId, string $field): BrandDatapoint
     {

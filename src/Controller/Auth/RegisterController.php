@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Controller\Auth;
 
 use App\Entity\Brand;
+use App\Entity\BrandDatapoint;
+use App\Entity\BrandLink;
+use App\Service\Support\LinkTypeClassifier;
 use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Entity\User;
@@ -73,8 +76,10 @@ class RegisterController extends AbstractController
         $form->handleRequest($request);
 
         // Гард точного совпадения: бренд с таким именем/слагом уже в каталоге.
+        $source = null;
         $duplicate = null;
         if ($isBrand && $form->isSubmitted()) {
+            $sourceUrl = $form->get('sourceUrl')->getData();
             $enteredTitle = trim((string) $form->get('brandTitle')->getData());
             $baseSlug = strtolower((string) $slugger->slug($enteredTitle));
             $duplicate = $enteredTitle === '' ? null : $brandRepo->findLiveExactDuplicate($enteredTitle, $baseSlug);
@@ -85,6 +90,7 @@ class RegisterController extends AbstractController
                 // (пароль браузер не возвращает — вводится заново).
                 $form = $this->createForm($formClass, $user, ['confirm_different' => true]);
                 $form->get('brandTitle')->setData($enteredTitle);
+                $form->get('sourceUrl')->setData($sourceUrl);
 
                 return $this->render('auth/register_brand.html.twig', [
                     'form' => $form,
@@ -118,6 +124,13 @@ class RegisterController extends AbstractController
                 // сразу работает в ЛК, а публикацию открывает админ (publish_pending → app:publish-tick).
                 $brand->setStatus(Statuses::New);
                 $em->persist($brand);
+                if ($sourceUrl) {
+                    $type = LinkTypeClassifier::classify($sourceUrl);
+                    $source = (new BrandLink())->setTitle($type)->setLinkType($type)->setLinkUrl($sourceUrl)
+                        ->setSlug(substr(md5($type . $sourceUrl), 0, 24));
+                    $brand->addLink($source);
+                    $em->persist($source);
+                }
 
                 $brandUser = new BrandUser();
                 $brandUser->setUser($user);
@@ -153,7 +166,12 @@ class RegisterController extends AbstractController
             $token = bin2hex(random_bytes(32));
             $user->setEmailVerificationToken($token);
 
-            $em->flush();
+            $em->wrapInTransaction(static function (EntityManagerInterface $em) use ($source) {
+                $em->flush();
+                if ($source) {
+                    $em->getRepository(BrandDatapoint::class)->markOwnerLink($source);
+                }
+            });
 
             if (isset($adminMessage)) {
                 if ($duplicate !== null) {
