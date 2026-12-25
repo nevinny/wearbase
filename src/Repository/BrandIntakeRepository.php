@@ -148,6 +148,7 @@ final readonly class BrandIntakeRepository
              WHERE m.source = 'self_register'
         SQL);
 
+        $facts = array_column($this->audit(), null, 'id');
         // Один и тот же адрес может представлять несколько марок. Не склеиваем по одному названию или домену.
         $byEmail = [];
         foreach ($registrations as $index => $r) {
@@ -177,13 +178,25 @@ final readonly class BrandIntakeRepository
                 }
             }
             $r['website'] ??= $lead['website'] ?? null;
+            $current = $facts[$r['id']];
+            $missing = json_decode($r['missing'] ?? '[]', true) ?? [];
+            $flags = json_decode($r['red_flags'] ?? '[]', true) ?? [];
+            if ($current['priced_products'] > 0) {
+                $missing = array_diff($missing, ['price']);
+                $flags = array_diff($flags, ['product_without_price']);
+            }
+            if ($current['outcome'] === 'transferred') {
+                $r['brand_id'] = $current['target_id'];
+                $r['slug'] = $current['slug'];
+                $r['brand_status'] = $current['status'];
+                $r['email_verified_at'] = $current['email_verified_at'];
+                $r['email'] = $this->db->fetchOne('SELECT email FROM client WHERE id=?', [$current['owner_id']]);
+                $missing = $flags = [];
+            }
             $rows[] = $r + [
                 'kind' => 'registration',
-                'issues' => array_merge(
-                    ModerationLabels::missing(json_decode($r['missing'] ?? '[]', true)),
-                    ModerationLabels::flags(json_decode($r['red_flags'] ?? '[]', true)),
-                ),
-            ];
+                'issues' => array_merge(ModerationLabels::missing($missing), ModerationLabels::flags($flags)),
+            ] + $current;
         }
 
         $consents = $this->db->fetchFirstColumn(<<<'SQL'
@@ -205,19 +218,39 @@ final readonly class BrandIntakeRepository
 
     private function nextStep(array $row): string
     {
-        return match (true) {
-            $row['intake_stage'] === 'closed' => 'Обращение закрыто',
-            $row['intake_stage'] === 'waiting' => 'Дождаться ответа бренда',
-            $row['intake_stage'] === 'replied' && $row['kind'] === 'lead' => 'Проверить ответ и регистрацию',
-            $row['kind'] === 'lead' => 'Найти карточку и ответить заявителю',
-            $row['brand_status'] === 'active' => 'Проверить опубликованную карточку',
-            in_array($row['moderation'], ['rejected', 'archived'], true) => 'Проверить итоговое решение',
+        if ($row['intake_stage'] === 'closed') {
+            return 'Обращение закрыто';
+        }
+        if ($row['kind'] === 'lead') {
+            return match ($row['intake_stage']) {
+                'waiting' => 'Дождаться ответа бренда',
+                'replied' => 'Проверить ответ и регистрацию',
+                default => 'Найти карточку и ответить заявителю',
+            };
+        }
+        $gaps = $row['catalog_blockers'];
+        $task = match (true) {
+            $row['outcome'] === 'archived' => 'Оставить в архиве до повторной подачи',
+            in_array($row['outcome'], ['check_merge', 'check_owners', 'rejected'], true) => 'Вручную сверить решение и права',
+            $row['brand_status'] === 'active' => match (true) {
+                !array_diff(['logo', 'description', 'links'], $gaps) && !$row['products'] => 'Вручную решить судьбу пустой карточки',
+                in_array('links', $gaps, true) => 'Запросить официальный источник',
+                (bool) array_intersect(['logo', 'description'], $gaps) => 'Дополнить карточку по официальному источнику',
+                !$row['products'] => 'Предложить добавить товары',
+                !$row['priced_products'] => 'Проверить цены товаров и активных вариантов',
+                $row['promotion_blockers'] !== [] => 'Проверить фотографии и разрешение на использование',
+                default => 'Передать на редакторскую проверку',
+            },
+            in_array('links', $gaps, true) => 'Запросить официальный источник',
+            in_array('identity', $gaps, true) => 'Проверить связь указанного источника с брендом',
             !$row['email_verified_at'] => 'Проверить подтверждение почты владельца',
             $row['moderation'] === 'approved' => 'Проверить очередь публикации',
             $row['moderation'] === 'queued' => 'Дождаться премодерации',
             $row['moderation'] === 'changes_requested' => 'Проверить исправления бренда',
             default => 'Принять решение по премодерации',
         };
+
+        return $row['intake_stage'] === 'waiting' ? 'Дождаться ответа бренда. ' . $task : $task;
     }
 
     public function save(string $kind, int $id, string $stage, string $note): bool

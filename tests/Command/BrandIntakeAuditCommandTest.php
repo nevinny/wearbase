@@ -6,6 +6,7 @@ namespace App\Tests\Command;
 
 use App\Entity\Brand;
 use App\Entity\BrandClaim;
+use App\Entity\BrandLink;
 use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Entity\Product;
@@ -70,7 +71,12 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
                 }
                 if ($live) {
                     $target->setPublishedAt(new \DateTime());
-                    $product = (new Product())->setBrand($target)->setTitle("Product $i");
+                    $target->setLogo('test.png')->setDescription('Шьём куртки');
+                    $link = (new BrandLink())->setLinkType('website')->setLinkUrl('https://brand.example')
+                        ->setSlug("website-$i")->setTitle('Сайт');
+                    $target->addLink($link);
+                    $em->persist($link);
+                    $product = (new Product())->setBrand($target)->setTitle("Product $i")->setPrice(100.0);
                     $em->persist($product);
                     $em->persist((new ProductImage())->setProduct($product)->setPreview('test.jpg')
                         ->setTitle('Test')->setSlug("photo-$i"));
@@ -93,6 +99,9 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
             self::assertCount(3, array_filter(array_column($rows, 'email_verified_at')));
             self::assertContains('review_publication', $rows[1]['proposals']);
             self::assertSame(1, $rows[3]['product_photos']);
+            self::assertStringContainsString('фотографии', $rows[3]['next']);
+            self::assertStringContainsString('архиве', $rows[0]['next']);
+            self::assertStringContainsString('официальный источник', $rows[11]['next']);
             self::assertSame(['publication', 'photos', 'permission'], $rows[11]['promotion_blockers']);
             self::assertSame(['authority', 'price', 'seller'], $rows[11]['sales_blockers']);
             self::assertContains('links', $rows[11]['catalog_blockers']);
