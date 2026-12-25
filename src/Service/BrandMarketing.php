@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Notification\EmailNotifier;
+use App\Repository\BrandOutreachRepository;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
@@ -14,11 +15,26 @@ final readonly class BrandMarketing
 {
     public function __construct(
         private Connection $db,
+        private BrandOutreachRepository $outreach,
         private EmailNotifier $notifier,
         private UrlGeneratorInterface $urls,
         private RateLimiterFactory $brandReportLimiter,
         #[Autowire('%env(DEFAULT_URI)%')] private string $baseUrl,
     ) {}
+
+    public function canSendAdvertising(string $email): bool
+    {
+        $email = strtolower(trim($email));
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) && !$this->outreach->isSuppressed($email)
+            && (bool) $this->db->fetchOne(
+                'SELECT 1 FROM brand_marketing_consent WHERE email = ? AND confirmed_at IS NOT NULL
+                    AND unsubscribed_at IS NULL AND unsubscribe_token IS NOT NULL
+                 UNION ALL SELECT 1 FROM brand_report_request WHERE email = ? AND email_verified_at IS NOT NULL
+                    AND marketing_consent IS NOT NULL AND unsubscribed_at IS NULL AND unsubscribe_token IS NOT NULL LIMIT 1',
+                [$email, $email],
+            );
+    }
 
     public function request(string $email, string $source, ?string $ip): bool
     {

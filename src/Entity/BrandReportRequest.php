@@ -46,6 +46,21 @@ class BrandReportRequest
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $emailVerifiedAt = null;
 
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $reportSentAt = null;
+
+    #[ORM\Column(options: ['default' => false])]
+    private bool $recurringRequested = false;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $recurringConfirmedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $recurringUnsubscribedAt = null;
+
+    #[ORM\Column(length: 64, nullable: true, unique: true)]
+    private ?string $recurringToken = null;
+
     #[ORM\Column(options: ['default' => false])]
     private bool $marketingRequested = false;
 

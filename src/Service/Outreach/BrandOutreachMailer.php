@@ -3,6 +3,7 @@
 namespace App\Service\Outreach;
 
 use App\Entity\Brand;
+use App\Service\BrandMarketing;
 use App\Entity\BrandOutreach;
 use App\Repository\BrandOutreachRepository;
 use App\Service\Support\EmailDomain;
@@ -35,6 +36,7 @@ class BrandOutreachMailer
         private readonly EntityManagerInterface $em,
         private readonly LoggerInterface $logger,
         private readonly WarmOfferService $warmOffer,
+        private readonly BrandMarketing $marketing,
         #[Autowire('%env(default::OUTREACH_FROM)%')]
         private readonly ?string $from,          // "WEARBASE <hello@mail.wearbase.ru>"
         #[Autowire('%env(default::OUTREACH_BASE_URL)%')]
@@ -176,6 +178,9 @@ class BrandOutreachMailer
 
         [$fromName, $fromEmail] = $this->parseFrom();
 
+        if (!$this->marketing->canSendAdvertising($email)) {
+            return false;
+        }
         try {
             $this->postMail('outreach-' . $token, [
                 'to'      => ['email' => $email],
@@ -257,6 +262,9 @@ class BrandOutreachMailer
         [$fromName, $fromEmail] = $this->parseFrom();
         $base = rtrim((string) $this->trackBaseUrl, '/');
 
+        if (!$this->marketing->canSendAdvertising($email)) {
+            return false;
+        }
         try {
             $this->postMail('warm-' . $token, [
                 'to'      => ['email' => $email],

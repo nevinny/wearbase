@@ -53,7 +53,7 @@ final class BrandReportRequestController extends AbstractController
             } elseif (!$brandReportLimiter->create('email-' . hash('sha256', $email))->consume()->isAccepted()) {
                 $error = 'Слишком много запросов. Попробуйте через час.';
                 $status = 429;
-            } elseif ($this->inbox->request($brand, $email, $form->get('placement') === '1', $form->get('marketing') === '1')) {
+            } elseif ($this->inbox->request($brand, $email, $form->get('placement') === '1', $form->get('marketing') === '1', $form->get('recurring') === '1')) {
                 return $this->accepted($brand, $key);
             } else {
                 $error = 'Не удалось отправить письмо. Попробуйте ещё раз позже.';
@@ -81,18 +81,19 @@ final class BrandReportRequestController extends AbstractController
         }
 
         $marketing = (bool) $pending['marketing_requested'];
+        $recurring = (bool) $pending['recurring_requested'];
         if ($request->isMethod('GET')) {
-            return $this->page($brand, ['stage' => 'confirm', 'marketingRequested' => $marketing]);
+            return $this->page($brand, ['stage' => 'confirm', 'marketingRequested' => $marketing, 'recurringRequested' => $recurring]);
         }
         if (!$this->isCsrfTokenValid('confirm_report_' . $brand->getId(), (string) $request->request->get('_token'))) {
             return $this->page($brand, [
-                'stage' => 'confirm', 'marketingRequested' => $marketing,
+                'stage' => 'confirm', 'marketingRequested' => $marketing, 'recurringRequested' => $recurring,
                 'error' => 'Сессия истекла. Попробуйте ещё раз.',
             ], 403);
         }
 
         $subscribe = $marketing && $request->request->get('marketing') === '1';
-        $result = $this->inbox->confirm((int) $pending['id'], $token, $subscribe);
+        $result = $this->inbox->confirm((int) $pending['id'], $token, $subscribe, $recurring && $request->request->get('recurring') === '1');
         if (!$result) {
             return $this->page($brand, ['stage' => 'invalid'], 410);
         }
@@ -118,21 +119,24 @@ final class BrandReportRequestController extends AbstractController
             ->setStatusCode($consent || $unsubscribeToken ? 200 : 410);
     }
 
+    #[Route('/ru/for-brands/report/recurring/unsubscribe/{token}', name: 'brand_recurring_unsubscribe',
+        requirements: ['token' => '[a-f0-9]{64}'], defaults: ['_locale' => 'ru', 'recurring' => true], methods: ['GET', 'POST'])]
     #[Route('/ru/for-brands/report/unsubscribe/{token}', name: 'brand_report_unsubscribe',
         requirements: ['token' => '[a-f0-9]{64}'], defaults: ['_locale' => 'ru'], methods: ['GET', 'POST'])]
-    public function unsubscribe(string $token, Request $request): Response
+    public function unsubscribe(string $token, Request $request, bool $recurring = false): Response
     {
         $done = $request->isMethod('POST');
         if ($done) {
             if (!$this->isCsrfTokenValid('unsubscribe_report', (string) $request->request->get('_token'))) {
                 throw $this->createAccessDeniedException();
             }
-            if (!$this->inbox->unsubscribe($token)) {
+            $revoked = $recurring ? $this->inbox->unsubscribeRecurring($token) : $this->inbox->unsubscribe($token);
+            if (!$revoked) {
                 throw $this->createNotFoundException();
             }
         }
 
-        return $this->privatePage('brand-report-unsubscribe', ['done' => $done]);
+        return $this->privatePage('brand-report-unsubscribe', compact('done', 'recurring'));
     }
 
     private function checkBrand(Brand $brand): void
