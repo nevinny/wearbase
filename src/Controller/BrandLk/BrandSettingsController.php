@@ -18,7 +18,7 @@ class BrandSettingsController extends BrandDashboardController
         SubscriptionRepository $subRepo,
     ): Response {
         $brand = $this->getActiveBrand();
-        $activeSub = $subRepo->findActiveByBrand($brand);
+        $activeSub = $subRepo->findForCabinet($brand);
         $tariffs = $tariffRepo->findActive();
 
         return $this->render('brand_lk/settings.html.twig', [
