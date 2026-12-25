@@ -17,3 +17,12 @@ channels:
   big_bad_coach:         { role: seo,     name: "big_bad_coach", tg: true }
   "ДМИТРИЙ_ПОПОВ_ИИ_ДЛЯ_БИЗНЕСА": { role: framing, name: "Дмитрий Попов (AI для бизнеса)" }
   vasinki:               { role: content, name: "Васин Константин (контент-пайплайн)" }
+  # Google Ads / PPC — практики по контекстной рекламе (03.12.2026, для сравнения подходов к
+  # кампаниям getrentacar). Роль ppc — только по явному --role=ppc, в автономного советника
+  # wearbase не идёт. Транскрипты — ролики с 2025 года.
+  the_google_pro:        { role: ppc,     name: "Jyll Saskin Gales (Inside Google Ads)" }
+  BenHeathGoogleAds:     { role: ppc,     name: "Ben Heath (Google Ads)" }
+  LeonKorteweg:          { role: ppc,     name: "Leon Korteweg (трекинг конверсий)" }
+  Surfsideppc:           { role: ppc,     name: "Surfside PPC" }
+  ivitskiy:              { role: ppc,     name: "Игорь Ивицкий (Google Ads)" }
+  waytoreason:           { role: ppc,     name: "Сергей Онищенко (Google Ads)" }

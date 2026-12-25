@@ -44,7 +44,7 @@ class AdvisorAskCommand extends Command
     {
         $this
             ->addArgument('question', InputArgument::REQUIRED, 'Вопрос владельца советнику')
-            ->addOption('role', null, InputOption::VALUE_REQUIRED, 'Сузить ретрив до одной роли (idea|framing|case|seo|content)')
+            ->addOption('role', null, InputOption::VALUE_REQUIRED, 'Сузить ретрив до одной роли (idea|framing|case|seo|content|ppc)')
             ->addOption('chunks', null, InputOption::VALUE_NONE, 'Напечатать найденные чанки JSON и выйти (без снимка и LLM)')
             ->addOption('plain', null, InputOption::VALUE_NONE, 'Печатать только текст ответа, без SymfonyStyle-хрома (для TG-бота)');
     }
