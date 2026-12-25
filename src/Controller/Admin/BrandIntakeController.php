@@ -29,13 +29,21 @@ final class BrandIntakeController extends AbstractController
         }
         $rows = $inbox->all();
         $stage = $request->query->getString('stage');
+        $focus = $request->query->getString('focus');
+        $byStage = array_filter($rows, static fn (array $row) => $stage === '' || $row['intake_stage'] === $stage);
+        $byFocus = static fn (array $row) => $focus === '' || in_array($focus, $row['filters'], true);
+        $focused = array_filter($rows, $byFocus);
 
         return $this->render('admin/brand_intake.html.twig', [
             'stages' => BrandIntakeRepository::STAGES,
             'filter' => $stage,
-            'counts' => array_count_values(array_column($rows, 'intake_stage')),
-            'total' => count($rows),
-            'rows' => $stage === '' ? $rows : array_filter($rows, static fn (array $row) => $row['intake_stage'] === $stage),
+            'focus' => $focus,
+            'filters' => BrandIntakeRepository::FILTERS,
+            'counts' => array_count_values(array_column($focused, 'intake_stage')),
+            'filterCounts' => array_count_values(array_merge(...array_column($byStage, 'filters'))),
+            'total' => count($focused),
+            'stageTotal' => count($byStage),
+            'rows' => array_filter($byStage, $byFocus),
         ])->setPrivate()->setCache(['no_store' => true]);
     }
 

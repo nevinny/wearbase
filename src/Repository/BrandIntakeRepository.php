@@ -25,10 +25,19 @@ final readonly class BrandIntakeRepository
         'closed' => 'Завершено',
     ];
 
+    public const FILTERS = [
+        'manual' => 'Ручное решение', 'mail' => 'Почта не подтверждена',
+        'incomplete' => 'Неполная публикация', 'reels' => 'Готовы к Reels',
+        'photos' => 'Нужны фото или разрешение', 'inactive' => 'Давно без активности',
+        'archived' => 'Архив', 'duplicates' => 'Объединения',
+    ];
+
     public function __construct(
         private Connection $db,
         private EntityManagerInterface $em,
         private BrandGalleryImages $gallery,
+        #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(int:INTAKE_INACTIVE_DAYS)%')]
+        private int $inactiveDays,
     ) {}
 
     /** Одна запись на саморегистрацию, включая архив и удалённые дубли. */
@@ -172,7 +181,7 @@ final readonly class BrandIntakeRepository
              FROM landing_lead ORDER BY id DESC'
         );
         $registrations = $this->db->fetchAllAssociative(<<<'SQL'
-            SELECT m.id, m.created_at, m.intake_stage, m.intake_note, m.intake_updated_at,
+            SELECT m.id, m.created_at, m.recheck_requested_at, m.decided_at, m.intake_stage, m.intake_note, m.intake_updated_at,
                    m.status AS moderation, m.verdict, m.missing, m.red_flags, m.control_proof,
                    (SELECT bl.link_url FROM brand_link bl WHERE bl.brand_id = b.id
                     AND bl.link_type = 'website' AND bl.status = 'active' ORDER BY bl.id LIMIT 1) AS website,
@@ -246,7 +255,25 @@ final readonly class BrandIntakeRepository
             WHERE email_verified_at IS NOT NULL AND marketing_consent IS NOT NULL AND unsubscribed_at IS NULL
         SQL);
         $subscribers = array_fill_keys(array_map('strtolower', $consents), true);
+        $cutoff = (new \DateTimeImmutable())->modify("-$this->inactiveDays days")->format('Y-m-d H:i:s');
         foreach ($rows as &$row) {
+            $row['activity'] = max($row['created_at'], $row['intake_updated_at'], $row['lead']['created_at'] ?? null,
+                $row['recheck_requested_at'] ?? null, $row['decided_at'] ?? null, $row['email_verified_at'] ?? null, $row['published_at'] ?? null);
+            $registration = $row['kind'] === 'registration';
+            $archived = ($row['outcome'] ?? '') === 'archived';
+            $open = $registration && !$archived && $row['moderation'] !== 'rejected';
+            $published = $registration && $row['brand_status'] === 'active';
+            $row['filters'] = array_keys(array_filter([
+                'manual' => $open && ($row['moderation'] === 'reviewed' || in_array($row['outcome'], ['check_merge', 'check_owners'], true)
+                    || in_array('review_publication', $row['proposals'], true)),
+                'mail' => $open && !$row['email_verified_at'],
+                'incomplete' => $published && $row['catalog_blockers'] !== [],
+                'reels' => $open && $published && !$row['promotion_blockers'],
+                'photos' => $open && $published && $row['promotion_blockers'] !== [],
+                'inactive' => !$archived && $row['intake_stage'] !== 'closed' && $row['activity'] < $cutoff,
+                'archived' => $archived,
+                'duplicates' => $registration && $row['original_id'] !== $row['target_id'],
+            ]));
             $row['subscribed'] = isset($subscribers[strtolower($row['email'] ?? '')]);
             $row['next'] = $this->nextStep($row);
         }
@@ -258,11 +285,9 @@ final readonly class BrandIntakeRepository
 
     private function nextStep(array $row): string
     {
-        if ($row['intake_stage'] === 'closed') {
-            return 'Обращение закрыто';
-        }
         if ($row['kind'] === 'lead') {
             return match ($row['intake_stage']) {
+                'closed' => 'Обращение закрыто',
                 'waiting' => 'Дождаться ответа бренда',
                 'replied' => 'Проверить ответ и регистрацию',
                 default => 'Найти карточку и ответить заявителю',
@@ -290,7 +315,7 @@ final readonly class BrandIntakeRepository
             default => 'Принять решение по премодерации',
         };
 
-        return $row['intake_stage'] === 'waiting' ? 'Дождаться ответа бренда. ' . $task : $task;
+        return $task;
     }
 
     public function save(string $kind, int $id, string $stage, string $note): bool

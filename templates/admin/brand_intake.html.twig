@@ -4,9 +4,15 @@
 {% set moderation = {queued: 'В очереди', reviewed: 'Ждёт решения', approved: 'Одобрено', changes_requested: 'Запрошены исправления', rejected: 'Отклонено', archived: 'В архиве'} %}
 {% set verdicts = {request_changes: 'Запросить изменения', publish: 'Опубликовать', reject: 'Отклонить'} %}
 <nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Этап общения">
-    <a class="btn btn-sm {{ filter == '' ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake') }}">Все · {{ total }}</a>
+    <a class="btn btn-sm {{ filter == '' ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake', {focus: focus}) }}">Все · {{ total }}</a>
     {% for value, label in stages %}
-        <a class="btn btn-sm {{ filter == value ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake', {stage: value}) }}">{{ label }} · {{ counts[value]|default(0) }}</a>
+        <a class="btn btn-sm {{ filter == value ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake', {stage: value, focus: focus}) }}">{{ label }} · {{ counts[value]|default(0) }}</a>
+    {% endfor %}
+</nav>
+<nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Состояние карточки">
+    <a class="btn btn-sm {{ not focus ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake', {stage: filter}) }}">Любое · {{ stageTotal }}</a>
+    {% for value, label in filters %}
+        <a data-focus="{{ value }}" class="btn btn-sm {{ focus == value ? 'btn-primary' : 'btn-secondary' }}" href="{{ path('admin_brand_intake', {stage: filter, focus: value}) }}">{{ label }} · {{ filterCounts[value]|default(0) }}</a>
     {% endfor %}
 </nav>
 <p class="text-muted small">Здесь можно отметить ответ и сохранить внутреннюю заметку. Сохранение не отправляет письма и не меняет решение по публикации.</p>
@@ -38,8 +44,10 @@
                 </div>
             </div>
             <div class="col-lg-4">
+                <div>{{ stages[row.intake_stage] }} · Активность {{ row.activity|date('d.m.Y H:i') }}</div>
                 <strong>{{ row.next }}</strong>
                 {% if row.kind == 'registration' %}
+                    <div>{{ row.brand_status == 'active' ? 'Опубликовано' : 'Не опубликовано' }} · {{ row.promotion_blockers ? 'Reels пока недоступны' : 'Готово к Reels' }}</div>
                     <div class="mt-2">Модерация №{{ row.id }} · {{ moderation[row.moderation]|default(row.moderation) }}</div>
                     {% if row.moderation == 'reviewed' and row.verdict %}<div>Рекомендация — {{ verdicts[row.verdict]|default(row.verdict) }}</div>{% endif %}
                     {% if row.issues %}<div class="small text-muted my-2">По последней проверке · {{ row.issues|join(' · ') }}</div>{% endif %}

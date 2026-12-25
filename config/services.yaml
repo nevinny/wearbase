@@ -21,6 +21,7 @@ parameters:
     env(PAYMENT_SECRET_KEY): ''
     env(ONBOARDING_SETTLE_SECONDS): '600'
     env(ONBOARDING_SUGGESTION_TTL): '604800'
+    env(INTAKE_INACTIVE_DAYS): '7'
     env(AGENT_API_SECRET): ''
     env(WEB_PUSH_PUBLIC_KEY): ''
     env(WEB_PUSH_PRIVATE_KEY): ''
