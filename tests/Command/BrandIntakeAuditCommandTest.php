@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Command;
 
+use App\Command\BrandIntakeAuditCommand;
 use App\Entity\Brand;
 use App\Entity\BrandClaim;
 use App\Entity\BrandLink;
@@ -16,6 +17,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class BrandIntakeAuditCommandTest extends KernelTestCase
@@ -75,6 +77,24 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
             }
             $repo = self::getContainer()->get(\App\Repository\BrandIntakeRepository::class);
             $week = $anchor->format('Y-m-d');
+            $first = static function (\DateTimeImmutable $at) use ($repo): array {
+                $audit = new CommandTester(new BrandIntakeAuditCommand($repo, new MockClock($at)));
+                $audit->execute(['--first-complete' => true]);
+                $audit->assertCommandIsSuccessful();
+
+                return json_decode($audit->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
+            };
+            $waiting = $first($end);
+            self::assertSame('pending', $waiting['state']);
+            self::assertSame(1, $waiting['pending']);
+            self::assertNull($waiting['rate']);
+            $complete = $first($end->modify('+1 second'));
+            self::assertSame('ready', $complete['state']);
+            self::assertSame($week, $complete['week']);
+            self::assertSame(3, $complete['eligible']);
+            self::assertSame(2, $complete['activated']);
+            self::assertSame(2 / 3, $complete['rate']);
+            self::assertSame($complete, $first($end->modify('+1 week')));
             $sample = $repo->weekly($end)[$week];
             foreach (['eligible'=>2, 'activated'=>1, 'pending'=>1, 'tests'=>1, 'duplicates'=>1, 'unknown'=>1, 'rate'=>0.5] as $key=>$value) {
                 self::assertSame($value, $sample[$key], $key);
@@ -85,6 +105,10 @@ final class BrandIntakeAuditCommandTest extends KernelTestCase
             $tester->execute(['--weekly' => true]);
             $tester->assertCommandIsSuccessful();
             self::assertStringContainsString('"claims":1', $tester->getDisplay());
+            foreach ($reviews as $review) {
+                $db->update('brand_moderation', ['observed' => 0], ['id' => $review->getId()]);
+            }
+            self::assertSame(['rate' => null, 'state' => 'no_observations', 'week' => null], $first($end));
         } finally {
             $db->rollBack();
         }
