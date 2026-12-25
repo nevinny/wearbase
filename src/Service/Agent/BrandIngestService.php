@@ -4,6 +4,7 @@ namespace App\Service\Agent;
 
 use App\Entity\Brand;
 use App\Entity\BrandFaq;
+use App\Entity\BrandImage;
 use App\Entity\BrandKeyword;
 use App\Entity\BrandLink;
 use App\Entity\BrandStore;
@@ -18,7 +19,7 @@ use Nevinny\AdminCoreBundle\Enum\Statuses;
  * дрип-крон app:brand:publish-tick.
  *
  * agent_sync_version: payload с версией ≤ текущей пропускается (ре-доставка/гонки).
- * Картинки: v1 принимает только логотип (base64-байты — прод не видит LAN).
+ * Картинки: логотип и фото из досье (base64-байты — прод не видит LAN).
  */
 class BrandIngestService
 {
@@ -139,6 +140,9 @@ class BrandIngestService
             }
             if (array_key_exists('related', $payload)) {
                 $this->replaceRelated($brand, (array) $payload['related']);
+            }
+            if (array_key_exists('images', $payload)) {
+                $this->addDossierImages($brand, (array) $payload['images']);
             }
 
             // Свежие данные приехали → забракованные голосами точки считаем ре-обогащёнными:
@@ -264,6 +268,63 @@ class BrandIngestService
         }
 
         $brand->setLogo($safeName);
+    }
+
+    /**
+     * Фото из досье. Только добавляем: повтор узнаём по хешу байтов, снятое на проде не воскрешаем.
+     * Владелец загрузил свои фото — галерея его, наши не подмешиваем.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     */
+    private function addDossierImages(Brand $brand, array $rows): void
+    {
+        $known = [];
+        foreach ($this->em->getRepository(BrandImage::class)->findBy(['brand' => $brand]) as $image) {
+            if (!str_starts_with((string) $image->getSlug(), BrandImage::DOSSIER_SLUG_PREFIX)) {
+                return;
+            }
+            $known[$image->getSlug()] = true;
+        }
+
+        $dir = $this->projectDir . '/public_html/images/brands';
+        foreach (array_slice($rows, 0, 8) as $row) {
+            $bytes = base64_decode((string) ($row['content_base64'] ?? ''), true);
+            if ($bytes === false || $bytes === '' || strlen($bytes) > 5 * 1024 * 1024) {
+                throw new \InvalidArgumentException('images: файл не декодируется или больше 5MB');
+            }
+            // Расширение — по содержимому, имя — своё: присланному не доверяем.
+            $ext = match (getimagesizefromstring($bytes)['mime'] ?? null) {
+                'image/jpeg' => 'jpg',
+                'image/png'  => 'png',
+                'image/webp' => 'webp',
+                default      => throw new \InvalidArgumentException('images: допустимы только JPEG, PNG и WebP'),
+            };
+            $slug = BrandImage::DOSSIER_SLUG_PREFIX . substr(sha1($bytes), 0, 12);
+            if (isset($known[$slug])) {
+                continue;
+            }
+            $known[$slug] = true;
+
+            $file = $brand->getSlug() . '-' . substr(sha1($bytes), 0, 12) . '.' . $ext;
+            if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+                throw new \RuntimeException("Не создать каталог фото: {$dir}");
+            }
+            if (file_put_contents($dir . '/' . $file, $bytes) === false) {
+                throw new \RuntimeException('Не записать фото бренда');
+            }
+
+            $kind = $row['frame_kind'] ?? null;
+            $image = (new BrandImage())
+                ->setBrand($brand)
+                ->setPreview($file)
+                ->setImage($file)
+                ->setSortOrder((int) ($row['sort_order'] ?? 0))
+                ->setFrameKind(in_array($kind, [BrandImage::FRAME_PRODUCT_PERSON, BrandImage::FRAME_PRODUCT_FLAT, BrandImage::FRAME_SCENE, BrandImage::FRAME_OTHER], true) ? $kind : null);
+            $image->setSlug($slug);
+            $image->setTitle(mb_substr((string) ($row['title'] ?? $brand->getTitle()), 0, 255));
+            $image->setStatus(Statuses::Active);
+            $this->em->persist($image);
+        }
     }
 
     /** @param array<int,array<string,mixed>> $rows delete-and-replace */

@@ -26,6 +26,9 @@ class BrandImage
     /** Витрина/интерьер/текст/логотип — берётся только если без него не набрать MIN_SLIDES. */
     public const FRAME_OTHER = 'other';
 
+    /** Slug фото из досье (app:brand:import-dossier): только их пуш везёт на прод, по нему же их легко снять. */
+    public const DOSSIER_SLUG_PREFIX = 'dossier-';
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
