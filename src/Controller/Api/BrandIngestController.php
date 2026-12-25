@@ -6,6 +6,7 @@ use App\Entity\Brand;
 use App\Entity\BrandLink;
 use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
+use App\Repository\ProductRepository;
 use App\Service\Agent\BrandIngestService;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -636,6 +637,7 @@ class BrandIngestController extends AbstractController
     public function moderationQueue(
         Request $request,
         EntityManagerInterface $em,
+        ProductRepository $products,
         RateLimiterFactory $agentApiLimiter,
     ): JsonResponse {
         if (($deny = $this->authorize($request, $agentApiLimiter, checkSignature: false)) !== null) {
@@ -651,7 +653,6 @@ class BrandIngestController extends AbstractController
                        (SELECT COUNT(*) FROM brand_link  bl WHERE bl.brand_id = b.id) AS link_count,
                        (SELECT COUNT(*) FROM brand_image bi WHERE bi.brand_id = b.id) AS image_count,
                        (SELECT COUNT(*) FROM product p WHERE p.brand_id = b.id) AS product_count,
-                       (SELECT COUNT(*) FROM product p WHERE p.brand_id = b.id AND p.price IS NOT NULL AND p.price > 0) AS priced_product_count,
                        owner.email AS owner_email, owner.email_verified_at AS owner_email_verified_at
                   FROM brand_moderation bm
                   JOIN brand b ON b.id = bm.brand_id
@@ -661,6 +662,7 @@ class BrandIngestController extends AbstractController
             . ' ORDER BY bm.created_at ASC LIMIT ' . $limit;
 
         $rows = $em->getConnection()->fetchAllAssociative($sql);
+        $priced = $products->pricedCounts(array_column($rows, 'id'));
 
         $items = array_map(static fn (array $r): array => [
             'brand_id'             => (int) $r['id'],
@@ -681,7 +683,7 @@ class BrandIngestController extends AbstractController
             'link_count'           => (int) $r['link_count'],
             'image_count'          => (int) $r['image_count'],
             'product_count'        => (int) $r['product_count'],
-            'has_priced_product'   => ((int) $r['priced_product_count']) > 0,
+            'has_priced_product'   => isset($priced[$r['id']]),
             'owner_email'          => $r['owner_email'],
             'owner_email_verified' => $r['owner_email_verified_at'] !== null,
         ], $rows);
