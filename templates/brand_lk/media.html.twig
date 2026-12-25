@@ -27,6 +27,12 @@
 
 <section class="mb-6 rounded-2xl bg-white p-5 shadow-sm" id="reels">
     <h2 class="mb-2 text-sm font-semibold">Ролик о вашем бренде</h2>
+    {% for reel in publishedReels %}
+        <p class="my-3"><a class="underline" href="{{ reel.external_url }}" rel="noopener noreferrer">Ваш ролик опубликован в Instagram</a>
+        {% for field, label in {views: 'Просмотры', reach: 'Охват', likes: 'Отметки «Нравится»', comments: 'Комментарии', shares: 'Репосты', saved: 'Сохранения'} %}
+            {% if reel.insights[field] is defined %} · {{ label }} {{ reel.insights[field] }}{% endif %}
+        {% endfor %}</p>
+    {% endfor %}
     <p>Загрузите пять своих фотографий товаров. Для ролика нужно от {{ constant('App\\Service\\Social\\BrandGalleryImages::MIN_SLIDES') }} до {{ constant('App\\Service\\Social\\BrandGalleryImages::MAX_SLIDES') }} разных кадров. Редактор проверит материалы до публикации.</p>
     {% for product in brand.products %}
         <a class="block py-1 underline" href="{{ path('brand_product_images', {id: product.id}) }}">Добавить фото товара «{{ product.title }}»</a>

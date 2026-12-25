@@ -579,6 +579,18 @@ class BrandIngestController extends AbstractController
         ]);
     }
 
+    #[Route('/brands/reels/result', name: 'api_brand_reels_result', methods: ['POST'])]
+    public function reelsResult(Request $request, RateLimiterFactory $agentApiLimiter,
+        \App\Service\Social\ReelsPermissions $permissions): JsonResponse
+    {
+        if (($deny = $this->authorize($request, $agentApiLimiter)) !== null) {
+            return $deny;
+        }
+        $ok = $permissions->saveResult($request->toArray());
+
+        return $this->json(['ok' => $ok], $ok ? 200 : 422);
+    }
+
     #[Route('/brands/reels', name: 'api_brand_reels', methods: ['GET'])]
     public function reels(Request $request, EntityManagerInterface $em, RateLimiterFactory $agentApiLimiter,
         \App\Service\Social\ReelsPermissions $permissions): JsonResponse

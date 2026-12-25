@@ -114,6 +114,39 @@ final readonly class ReelsPermissions
         return $row;
     }
 
+    public function saveResult(array $data): bool
+    {
+        $id = $data['external_id'] ?? '';
+        $url = $data['url'] ?? '';
+        if (!is_string($id) || !preg_match('/^\d{1,100}$/D', $id) || !is_string($url) || strlen($url) > 512
+            || !preg_match('~^https://(?:www\.)?instagram\.com/(?:reel|p)/[a-zA-Z0-9_-]+/?$~D', $url)
+            || !is_array($data['metrics'] ?? null)) {
+            return false;
+        }
+        $db = $this->em->getConnection();
+        $params = [$data['consent_id'] ?? 0, $data['prod_id'] ?? 0, $id];
+        $where = "id=? AND brand_id=? AND decision='grant' AND (external_id IS NULL OR external_id=?)";
+        $metrics = array_filter(array_intersect_key($data['metrics'], array_flip(['reach', 'views', 'likes', 'comments', 'shares', 'saved'])), 'is_int');
+        $json = $metrics ? json_encode($metrics, JSON_THROW_ON_ERROR) : null;
+        $db->executeStatement("UPDATE reels_consent SET external_id=?, external_url=?, insights=COALESCE(?,insights) WHERE $where",
+            [$id, $url, $json, ...$params]);
+
+        return (bool) $db->fetchOne("SELECT 1 FROM reels_consent WHERE $where AND external_id IS NOT NULL", $params);
+    }
+
+    public function published(Brand $brand): array
+    {
+        $rows = $this->em->getConnection()->fetchAllAssociative(
+            'SELECT external_url, insights FROM reels_consent WHERE brand_id=? AND external_id IS NOT NULL ORDER BY id DESC',
+            [$brand->getId()],
+        );
+        foreach ($rows as &$row) {
+            $row['insights'] = json_decode($row['insights'] ?? '{}', true);
+        }
+
+        return $rows;
+    }
+
     public function blockers(Brand $brand, int $galleryCount): array
     {
         $grant = $this->current($brand);

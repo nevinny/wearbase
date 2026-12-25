@@ -23,6 +23,15 @@ class ReelsConsent
     #[ORM\Column(length: 64)]
     public readonly string $version;
 
+    #[ORM\Column(length: 100, unique: true, nullable: true)]
+    private ?string $externalId = null;
+
+    #[ORM\Column(length: 512, nullable: true)]
+    private ?string $externalUrl = null;
+
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $insights = null;
+
     public function __construct(
         #[ORM\Column] public readonly int $brandId,
         #[ORM\Column] public readonly int $userId,

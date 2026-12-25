@@ -35,7 +35,7 @@ class SocialPostRepository extends ServiceEntityRepository
             $ids = $conn->fetchFirstColumn(
                 'SELECT p.id FROM social_post p
                    JOIN social_channel c ON c.id = p.channel_id
-                  WHERE p.status = :scheduled
+                  WHERE p.status = :scheduled AND p.external_id IS NULL AND p.ig_publish_container IS NULL
                     AND c.enabled = 1
                     AND c.publish_via <> :castbase
                     AND c.egress_host = :host
@@ -100,7 +100,7 @@ class SocialPostRepository extends ServiceEntityRepository
         $affected = $em->getConnection()->executeStatement(
             'UPDATE social_post
                 SET status = :publishing, claimed_at = NOW()
-              WHERE id = :id AND status = :scheduled',
+              WHERE id = :id AND status = :scheduled AND external_id IS NULL AND ig_publish_container IS NULL',
             [
                 'publishing' => SocialPost::STATUS_PUBLISHING,
                 'scheduled'  => SocialPost::STATUS_SCHEDULED,
@@ -133,6 +133,7 @@ class SocialPostRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('p')
             ->join('p.channel', 'c')
             ->where('c.publishVia = :via')
+            ->andWhere('p.reelsConsentId IS NULL AND p.igPublishContainer IS NULL AND p.externalId IS NULL')
             ->andWhere('c.enabled = true')
             ->andWhere('(p.status = :scheduled AND p.scheduledAt IS NOT NULL AND p.scheduledAt <= :horizon)'
                 . ' OR (p.status = :handedOff AND p.castbasePostId IS NULL)')
@@ -153,7 +154,7 @@ class SocialPostRepository extends ServiceEntityRepository
     public function claimForHandoff(int $id, \DateTimeInterface $now): bool
     {
         $affected = $this->getEntityManager()->getConnection()->executeStatement(
-            'UPDATE social_post SET status = :handedOff, claimed_at = :now WHERE id = :id AND status = :scheduled',
+            'UPDATE social_post SET status = :handedOff, claimed_at = :now WHERE id = :id AND status = :scheduled AND reels_consent_id IS NULL AND ig_publish_container IS NULL AND external_id IS NULL',
             [
                 'handedOff' => SocialPost::STATUS_HANDED_OFF,
                 'scheduled' => SocialPost::STATUS_SCHEDULED,
@@ -177,13 +178,14 @@ class SocialPostRepository extends ServiceEntityRepository
     {
         return (int) $this->getEntityManager()->getConnection()->executeStatement(
             'UPDATE social_post
-                SET status = :scheduled, claimed_at = NULL
+                SET status = CASE WHEN ig_publish_container IS NULL THEN :scheduled ELSE :held END, claimed_at = NULL
               WHERE status = :publishing
                 AND claimed_at IS NOT NULL
                 AND claimed_at < (NOW() - INTERVAL :minutes MINUTE)',
             [
                 'scheduled'  => SocialPost::STATUS_SCHEDULED,
                 'publishing' => SocialPost::STATUS_PUBLISHING,
+                'held'       => SocialPost::STATUS_HELD,
                 'minutes'    => $minutes,
             ],
             [

@@ -222,6 +222,17 @@ class SocialPost
     #[ORM\Column(type: 'json', nullable: true)]
     private ?array $reelsReview = null;
 
+    #[ORM\Column(length: 100, nullable: true)]
+    private ?string $igPublishContainer = null;
+
+    #[ORM\Column(length: 512, nullable: true)]
+    private ?string $externalUrl = null;
+
+    public function getIgPublishContainer(): ?string { return $this->igPublishContainer; }
+    public function markPublishRequested(string $id): void { $this->igPublishContainer = $id; }
+    public function getExternalUrl(): ?string { return $this->externalUrl; }
+    public function setExternalUrl(string $url): void { $this->externalUrl = $url; }
+
     public function getReelsConsentId(): ?int { return $this->reelsConsentId; }
     public function getReelsReview(): ?array { return $this->reelsReview; }
 

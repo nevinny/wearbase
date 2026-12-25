@@ -15,6 +15,7 @@ final readonly class ReelsSource
         #[Autowire('%env(default::PROD_API_URL)%')] private ?string $url,
         #[Autowire('%env(default::AGENT_API_TOKEN)%')] private ?string $token,
         #[Autowire('%kernel.project_dir%/public_html')] private string $public,
+        #[Autowire('%env(default::AGENT_API_SECRET)%')] private ?string $secret = null,
     ) {}
 
     public function available(): array
@@ -39,6 +40,28 @@ final readonly class ReelsSource
         }
 
         return false;
+    }
+
+    public function reviewValid(SocialPost $post): bool
+    {
+        return $post->getReelsReview() && $post->getMediaType() === SocialPost::MEDIA_REELS
+            && $post->getReelsReview()['digest'] === $this->digest($post) && $this->allowed($post);
+    }
+
+    public function report(SocialPost $post, array $metrics): void
+    {
+        if (!$this->secret || !$this->token || !$this->url || !$post->getExternalId() || !$post->getExternalUrl()) {
+            throw new \RuntimeException('Для обратной связи нужны доступ к API и подтверждённая ссылка.');
+        }
+        $body = json_encode(['prod_id' => $post->getBrand()->getMirrorProdId(), 'consent_id' => $post->getReelsConsentId(),
+            'external_id' => $post->getExternalId(), 'url' => $post->getExternalUrl(), 'metrics' => $metrics], JSON_THROW_ON_ERROR);
+        $response = $this->http->request('POST', rtrim($this->url, '/').'/api/v1/brands/reels/result', [
+            'headers' => ['X-Agent-Token' => $this->token, 'X-Signature' => hash_hmac('sha256', $body, $this->secret),
+                'Content-Type' => 'application/json'], 'body' => $body, 'max_redirects' => 0,
+        ])->toArray();
+        if (!($response['ok'] ?? false)) {
+            throw new \RuntimeException('Прод не принял результат публикации.');
+        }
     }
 
     public function materialize(array $item): array

@@ -210,6 +210,44 @@ class InstagramPublisherTest extends TestCase
         }
     }
 
+    public function testAmbiguousPublishCannotBeReplayed(): void
+    {
+        $publisher = $this->publisher(['create-1' => 'cid1', 'lost' => true]);
+        $post = $this->post()->setMediaType(SocialPost::MEDIA_REELS);
+        $path = $this->tmpFile();
+        foreach (['Неизвестен результат', 'уже запрошена'] as $reason) {
+            try {
+                $publisher->publish($this->channel(), $post, [$path]);
+                self::fail('Expected a stop');
+            } catch (\RuntimeException $e) {
+                self::assertStringContainsString($reason, $e->getMessage());
+            }
+        }
+        self::assertSame('cid1', $post->getIgPublishContainer());
+        self::assertCount(3, $this->requests);
+    }
+
+    public function testRevokedAfterTranscodingDoesNotPublish(): void
+    {
+        $post = $this->post()->setMediaType(SocialPost::MEDIA_REELS)->setCoverPath('/cover.jpg')->setMediaPath('/clip.mp4');
+        $post->requestReview(1);
+        $post->setStatus(SocialPost::STATUS_GENERATED);
+        $file = $this->tmpFile();
+        $post->setMediaPath('/'.basename($file))->setCoverPath('/'.basename($file));
+        $source = new \App\Service\Social\ReelsSource(new MockHttpClient(new MockResponse('{"items":[]}')),
+            'https://test.invalid', 'test', dirname($file));
+        $post->approveReel('test', $source->digest($post));
+        $publisher = $this->publisher(['create-1'=>'cid1'], source: $source);
+        try {
+            $publisher->publish($this->channel(), $post, [$file]);
+            self::fail('Expected revoked permission');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('Разрешение', $e->getMessage());
+        }
+        self::assertNull($post->getIgPublishContainer());
+        self::assertCount(2, $this->requests);
+    }
+
     public function testNoMediaIsRefused(): void
     {
         $publisher = $this->publisher([]);
@@ -231,7 +269,7 @@ class InstagramPublisherTest extends TestCase
     }
 
     /** @param array<string, string> $containerIds create-N → возвращаемый id контейнера */
-    private function publisher(array $containerIds, array $poll = ['status_code' => 'FINISHED']): InstagramPublisher
+    private function publisher(array $containerIds, array $poll = ['status_code' => 'FINISHED'], ?\App\Service\Social\ReelsSource $source = null): InstagramPublisher
     {
         $created = 0;
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$created, $containerIds, $poll): MockResponse {
@@ -239,6 +277,9 @@ class InstagramPublisherTest extends TestCase
             $this->requests[] = ['method' => $method, 'url' => $url, 'body' => $body];
 
             if (str_ends_with($url, '/media_publish')) {
+                if (isset($containerIds['lost'])) {
+                    throw new \RuntimeException('Connection lost');
+                }
                 return new MockResponse(json_encode(['id' => 'published-1']));
             }
             if (str_ends_with($url, '/media')) {
@@ -266,7 +307,7 @@ class InstagramPublisherTest extends TestCase
             },
         );
 
-        return new InstagramPublisher($client, new SecretCipher($this->key()), $mediaHost);
+        return new InstagramPublisher($client, new SecretCipher($this->key()), $mediaHost, source: $source);
     }
 
     private function channel(): SocialChannel

@@ -27,6 +27,7 @@ class BrandMediaController extends BrandDashboardController
 
         return $this->render('brand_lk/media.html.twig', [
             'canPermit' => $canPermit,
+            'publishedReels' => $canPermit ? $permissions->published($brand) : [],
             'materials' => $canPermit ? $permissions->choices($brand) : [],
             'permission' => $canPermit ? $permissions->current($brand) : null,
             'brand'  => $brand,

@@ -79,6 +79,26 @@ final class ReelsPermissionsTest extends WebTestCase
             self::assertCount(5, $current()->materials);
             self::assertSame($user->getId(), $current()->userId);
             self::assertSame(hash('sha256', ReelsConsent::TEXT), $current()->version);
+            $result = ['prod_id'=>$brand->getId(), 'consent_id'=>$current()->getId(), 'external_id'=>'101',
+                'url'=>'https://www.instagram.com/reel/demo/', 'metrics'=>['views'=>10, 'reach'=>0]];
+            $report = static function (array $data) use ($client): void {
+                $body = json_encode($data);
+                $client->request('POST', '/api/v1/brands/reels/result', [], [], [
+                    'HTTP_X_AGENT_TOKEN'=>$_ENV['AGENT_API_TOKEN'],
+                    'HTTP_X_SIGNATURE'=>hash_hmac('sha256', $body, $_ENV['AGENT_API_SECRET']),
+                    'CONTENT_TYPE'=>'application/json',
+                ], $body);
+            };
+            $report($result);
+            self::assertResponseIsSuccessful();
+            $report(['metrics'=>[]] + $result);
+            self::assertResponseIsSuccessful();
+            $report(['external_id'=>'102'] + $result);
+            self::assertResponseStatusCodeSame(422);
+            $client->request('GET', '/brand/media');
+            self::assertSelectorCount(1, '#reels a[href="https://www.instagram.com/reel/demo/"]');
+            self::assertSelectorTextContains('#reels', 'Просмотры 10');
+            self::assertSelectorTextContains('#reels', 'Охват 0');
             unlink($files[0]);
             self::assertNull($current());
             $submit('grant', $keys);
