@@ -46,8 +46,8 @@
         </div>
     </section>
 {% elseif mod and not brand.isPublished %}
-    {% set missing = moderation_missing(mod.missing) %}
-    {% set flags = moderation_flags(mod.redFlags) %}
+    {% set missing = moderation_missing(mod.requiredMissing) %}
+    {% set flags = moderation_flags(mod.catalogFlags) %}
     {% set needs_work = mod.status in ['reviewed', 'changes_requested'] and (missing or flags) %}
 
     {% if mod.status == 'approved' %}
@@ -97,6 +97,11 @@
                     Вопросы — <a href="https://t.me/zyablik" class="underline">@zyablik</a> в Telegram.
                 </span>
             </div>
+        </div>
+    {% elseif mod.status in ['reviewed', 'changes_requested'] %}
+        <div class="mb-5 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-800">
+            {{ mod.status == 'reviewed' ? 'Карточка ожидает решения редакции.' : 'Редакция запросила исправления.' }}
+            <a href="{{ path('brand_dashboard') }}" class="underline">Проверить статус заявки</a>
         </div>
     {% elseif mod.status == 'archived' %}
         <div class="mb-5 rounded-xl bg-amber-50 px-4 py-4 text-sm text-amber-900">

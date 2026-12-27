@@ -26,6 +26,9 @@ class BrandModeration
     public const SOURCE_CLAIM         = 'claim';
     public const SOURCE_MANUAL        = 'manual';
 
+    public const OPTIONAL_FIELDS = ['price', 'founding_year'];
+    public const SALES_FLAGS = ['product_without_price'];
+
     public const STATUS_QUEUED            = 'queued';
     public const STATUS_REVIEWED          = 'reviewed';
     public const STATUS_APPROVED          = 'approved';
@@ -225,6 +228,24 @@ class BrandModeration
 
     public function getRedFlags(): ?array { return $this->redFlags; }
     public function setRedFlags(?array $redFlags): static { $this->redFlags = $redFlags; return $this; }
+
+    /** Сохраняем полный результат анализа, но владельцу показываем только обязательные поля. */
+    public function getRequiredMissing(): array
+    {
+        return $this->forOwner($this->missing, self::OPTIONAL_FIELDS);
+    }
+
+    public function getCatalogFlags(): array
+    {
+        return $this->forOwner($this->redFlags, self::SALES_FLAGS);
+    }
+
+    private function forOwner(?array $codes, array $optional): array
+    {
+        return $this->source === self::SOURCE_SELF_REGISTER
+            ? array_values(array_diff($codes ?? [], $optional))
+            : ($codes ?? []);
+    }
 
     public function getMissing(): ?array { return $this->missing; }
     public function setMissing(?array $missing): static { $this->missing = $missing; return $this; }

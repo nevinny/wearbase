@@ -137,8 +137,9 @@ final class ModerationOwnerNotifier
             BrandModeration::STATUS_APPROVED => 'Карточка в очереди. Когда она появится в каталоге, мы пришлём ссылку.',
             BrandModeration::STATUS_REJECTED => $moderation->getAdminNote() ?? 'Карточка отклонена модератором.',
             BrandModeration::STATUS_ARCHIVED => 'Заявку можно вернуть на проверку в любой момент — кнопка «Отправить на повторную проверку» есть в кабинете бренда.',
-            default => 'Чтобы опубликовать карточку, дополните её: '
-                . implode('; ', ModerationLabels::missing($moderation->getMissing())),
+            default => $moderation->getRequiredMissing()
+                ? 'Чтобы опубликовать карточку, дополните её: ' . implode('; ', ModerationLabels::missing($moderation->getRequiredMissing()))
+                : 'Проверьте замечания редакции в кабинете бренда и отправьте карточку на повторную проверку.',
         };
     }
 }

@@ -34,10 +34,18 @@
                         {{ form_widget(form.description, {'attr': {'class': input_class, 'rows': 4}}) }}
                         {{ form_errors(form.description) }}
                     </div>
-                    <div class="md:w-1/2">
-                        <label class="{{ label_class }}">Город</label>
-                        {{ form_widget(form.city, {'attr': {'class': input_class}}) }}
-                        {{ form_errors(form.city) }}
+                    <div class="grid gap-4 md:grid-cols-2">
+                        <div>
+                            {{ form_label(form.city, null, {'label_attr': {'class': label_class}}) }}
+                            {{ form_widget(form.city, {'attr': {'class': input_class}}) }}
+                            {{ form_errors(form.city) }}
+                        </div>
+                        <div>
+                            {{ form_label(form.foundingYear, null, {'label_attr': {'class': label_class}}) }}
+                            {{ form_widget(form.foundingYear, {'attr': {'class': input_class, 'aria-describedby': 'founding-year-help'}}) }}
+                            <p id="founding-year-help" class="mt-1 text-xs text-gray-500">Необязательно для публикации</p>
+                            {{ form_errors(form.foundingYear) }}
+                        </div>
                     </div>
                 </div>
 

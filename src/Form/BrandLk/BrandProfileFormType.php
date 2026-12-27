@@ -15,6 +15,8 @@ use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints\Callback;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 use Vich\UploaderBundle\Form\Type\VichImageType;
 
 class BrandProfileFormType extends AbstractType
@@ -41,6 +43,18 @@ class BrandProfileFormType extends AbstractType
                 'label'    => 'Город',
                 'required' => false,
                 'attr'     => ['placeholder' => 'Москва'],
+            ])
+            ->add('foundingYear', TextType::class, [
+                'label' => 'Год основания',
+                'required' => false,
+                'attr' => ['inputmode' => 'numeric', 'maxlength' => 4],
+                'constraints' => [
+                    new Callback(static function (?string $year, ExecutionContextInterface $context): void {
+                        if ($year !== null && !Brand::isValidFoundingYear($year)) {
+                            $context->buildViolation('Укажите год основания четырьмя цифрами, не позднее текущего года.')->addViolation();
+                        }
+                    }),
+                ],
             ])
             // Логотип
             ->add('logoFile', VichImageType::class, [

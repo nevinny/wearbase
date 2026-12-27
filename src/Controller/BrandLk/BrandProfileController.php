@@ -30,7 +30,7 @@ class BrandProfileController extends BrandDashboardController
             $em->wrapInTransaction(static function () use ($em, $brand, $before, $form): void {
                 $em->lock($brand, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
                 $points = $em->getRepository(BrandDatapoint::class);
-                foreach (['title', 'description', 'anons', 'city', 'email', 'phone', 'address'] as $key) {
+                foreach (['title', 'description', 'anons', 'city', 'foundingYear', 'email', 'phone', 'address'] as $key) {
                     if ($form->get($key)->isSubmitted() && ($before[$key] ?? null) !== $brand->{'get'.ucfirst($key)}()) {
                         $points->markOwnerField($brand, $key);
                     }

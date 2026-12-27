@@ -1,8 +1,8 @@
 {% extends 'emails/base.html.twig' %}
 {% block email_title %}Бренд «{{ brand.title }}» — WEARBASE{% endblock %}
 {% block email_content %}
-{% set missing = moderation_missing(moderation.missing) %}
-{% set flags = moderation_flags(moderation.redFlags) %}
+{% set missing = moderation_missing(moderation.requiredMissing) %}
+{% set flags = moderation_flags(moderation.catalogFlags) %}
 
 {% if reminder is defined %}
     {% set target = reminder == 'verify' ? url('app_verify_email', {token: user.emailVerificationToken}) : url(reminder == 'links' ? 'brand_links' : 'brand_profile') %}
@@ -26,6 +26,8 @@
         Заявку можно вернуть на проверку в любой момент — кнопка «Отправить на повторную проверку»
         есть в кабинете бренда.
     </p>
+{% elseif not missing and not flags %}
+    <p>Проверьте статус карточки «{{ brand.title }}» в кабинете бренда и отправьте её на повторную проверку.</p>
 {% else %}
     <h2 style="margin-top:0;font-size:18px;">Осталось дополнить карточку «{{ brand.title }}»</h2>
     <p style="color:#555;line-height:1.6;">

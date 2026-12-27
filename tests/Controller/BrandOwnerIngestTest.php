@@ -47,6 +47,60 @@ final class BrandOwnerIngestTest extends AuthenticatedWebTestCase
         }
     }
 
+    public function testOptionalFoundingYearDoesNotBlockReviewedProfile(): void
+    {
+        $client = self::createClient();
+        [$user, $brand] = UserFactory::brandOwnerWithBrand(self::getContainer(), 'year-review');
+        $em = self::getContainer()->get(EntityManagerInterface::class);
+        $brand->setStatus(Statuses::New);
+        $review = (new BrandModeration())->setBrand($brand)->setStatus(BrandModeration::STATUS_REVIEWED)
+            ->setMissing(['founding_year']);
+        $em->persist($review);
+        $em->flush();
+        $client->loginUser($user);
+
+        foreach (['/brand/products', '/brand/profile'] as $path) {
+            $client->request('GET', $path);
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextNotContains('body', 'Карточка пока не опубликована — не хватает данных');
+        }
+        self::assertSelectorExists('label[for="brand_profile_form_foundingYear"]');
+        self::assertSelectorExists('input#brand_profile_form_foundingYear:not([required])');
+        $field = 'brand_profile_form[foundingYear]';
+        foreach (['0999', '20ab', '20000', (string) ((int) date('Y') + 1)] as $invalid) {
+            $client->submitForm('Сохранить', [$field => $invalid]);
+            self::assertSelectorTextContains('body', 'Укажите год основания');
+            $em = self::getContainer()->get(EntityManagerInterface::class);
+            $em->clear();
+            self::assertNull($em->find(Brand::class, $brand->getId())->getFoundingYear());
+        }
+        foreach ([date('Y'), ''] as $year) {
+            $client->submitForm('Сохранить', [$field => $year]);
+            self::assertResponseRedirects('/brand/profile');
+            $client->followRedirect();
+            self::assertInputValueSame($field, $year);
+            $saved = self::getContainer()->get(EntityManagerInterface::class)->find(Brand::class, $brand->getId());
+            self::assertSame($year ?: null, $saved->getFoundingYear());
+        }
+    }
+
+    public function testModerationEmailKeepsRequiredCorrectionsOnly(): void
+    {
+        self::bootKernel();
+        $review = (new BrandModeration())->setStatus(BrandModeration::STATUS_CHANGES_REQUESTED)
+            ->setMissing(['founding_year', 'price', 'logo'])->setRedFlags(['product_without_price']);
+        $twig = self::getContainer()->get('twig');
+        $context = ['moderation' => $review, 'brand' => (new Brand())->setTitle('Atelier')];
+        $html = $twig->render('emails/brand_moderation_result.html.twig', $context);
+        self::assertStringContainsString('логотип бренда', $html);
+        self::assertStringNotContainsString('год основания', $html);
+        self::assertStringNotContainsString('цена', $html);
+        self::assertSame(['founding_year', 'price', 'logo'], $review->getMissing());
+        $review->setMissing(['founding_year']);
+        $html = $twig->render('emails/brand_moderation_result.html.twig', $context);
+        self::assertStringContainsString('Проверьте статус карточки', $html);
+    }
+
     public function testStaleImportRespectsOwnerEditsAndDeletedLink(): void
     {
         $client = self::createClient();
@@ -55,7 +109,7 @@ final class BrandOwnerIngestTest extends AuthenticatedWebTestCase
         $em = self::getContainer()->get(EntityManagerInterface::class);
         $brand->setLogoLocked(true);
         $em->flush();
-        $payload = ['slug' => $brand->getSlug(), 'title' => 'Shop', 'city' => 'Москва',
+        $payload = ['slug' => $brand->getSlug(), 'title' => 'Shop', 'city' => 'Москва', 'foundingYear' => '1999',
             'description' => 'Прежнее описание', 'links' => [['type' => 'website', 'url' => 'https://shop.example']]];
         $service = self::getContainer()->get(BrandIngestService::class);
         $service->upsert($payload);
@@ -64,6 +118,7 @@ final class BrandOwnerIngestTest extends AuthenticatedWebTestCase
         $form = $page->filterXPath('//form[.//textarea]')->form();
         $form['brand_profile_form[description]'] = '';
         $form['brand_profile_form[city]'] = 'Казань';
+        $form['brand_profile_form[foundingYear]'] = '2010';
         $client->submit($form);
         self::assertResponseRedirects('/brand/profile');
         $page = $client->request('GET', '/brand/links');
@@ -78,6 +133,7 @@ final class BrandOwnerIngestTest extends AuthenticatedWebTestCase
         $em->clear();
         $brand = $em->find(Brand::class, $brand->getId());
         self::assertSame('Казань', $brand->getCity());
+        self::assertSame('2010', $brand->getFoundingYear());
         self::assertEmpty($brand->getDescription());
         self::assertNull($brand->getLogo());
         self::assertSame(0, $em->getRepository(BrandLink::class)->count(['brand' => $brand, 'status' => Statuses::Active]));
