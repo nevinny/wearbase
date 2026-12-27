@@ -37,7 +37,7 @@ readonly class EmailNotifier
     }
 
     /** "WEARBASE <hello@mail.wearbase.ru>" → Address; без имени тоже принимаем. */
-    private function fromAddress(): Address
+    public function fromAddress(): Address
     {
         $raw = trim((string) ($this->from ?: self::DEFAULT_FROM));
 

@@ -53,6 +53,7 @@ class RusenderApiTransportTest extends KernelTestCase
         $email = (new TemplatedEmail())
             ->from(new Address('hello@mail.wearbase.ru', 'WEARBASE'))
             ->to(new Address('owner@example.com'))
+            ->replyTo('support@example.org')
             ->subject('Доступ в кабинет бренда на WEARBASE')
             ->htmlTemplate('emails/brand_access_granted.html.twig')
             ->context([
@@ -68,6 +69,8 @@ class RusenderApiTransportTest extends KernelTestCase
         $this->assertStringContainsString('/api/v1/external-mails/send/42', $requests[0]['url']);
 
         $payload = json_decode((string) $requests[0]['body'], true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['Reply-To' => 'support@example.org'], $payload['mail']['headers']);
+        self::assertArrayNotHasKey('idempotencyKey', $payload);
         $this->assertArrayHasKey('html', $payload['mail'], 'Тело TemplatedEmail должно быть отрендерено до отправки');
         $this->assertStringContainsString('TempPass123', $payload['mail']['html']);
         $this->assertStringContainsString('Тестовый Бренд', $payload['mail']['html']);
@@ -84,7 +87,7 @@ class RusenderApiTransportTest extends KernelTestCase
 
         $seen = [];
         $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$seen) {
-            $seen = ['url' => $url, 'headers' => $options['headers'] ?? []];
+            $seen = ['url' => $url, 'headers' => $options['headers'] ?? [], 'payload' => json_decode($options['body'], true)];
 
             return new MockResponse('{"uuid":"test"}', ['http_code' => 201]);
         });
@@ -101,6 +104,7 @@ class RusenderApiTransportTest extends KernelTestCase
         );
 
         $this->assertSame('https://api.beta.rusender.ru/api/v1/external-mails/send', $seen['url']);
+        self::assertArrayNotHasKey('headers', $seen['payload']['mail']);
         $this->assertContains('X-Api-Key: test-key', $seen['headers']);
     }
 }
