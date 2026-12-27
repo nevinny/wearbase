@@ -75,6 +75,12 @@ final class RusenderApiTransport extends AbstractApiTransport
                     'subject' => mb_substr((string) $email->getSubject(), 0, 255),
                 ],
             ];
+            if ($replyTo = $email->getHeaders()->get('Reply-To')) {
+                $payload['mail']['headers']['Reply-To'] = $replyTo->getBodyAsString();
+            }
+            if ($key = $email->getHeaders()->get('X-Wearbase-Forward-Key')) {
+                $payload['idempotencyKey'] = $key->getBodyAsString();
+            }
             if ($email->getHtmlBody() !== null) {
                 $payload['mail']['html'] = (string) $email->getHtmlBody();
             }
