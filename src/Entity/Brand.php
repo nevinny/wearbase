@@ -625,6 +625,11 @@ class Brand
         return $this;
     }
 
+    public static function isValidFoundingYear(string $year): bool
+    {
+        return preg_match('/^[1-9]\d{3}$/D', $year) && $year <= date('Y');
+    }
+
     public function getFoundingYear(): ?string
     {
         return $this->foundingYear;

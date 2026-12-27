@@ -41,7 +41,7 @@ final class ModerationPolicy
         ]));
 
         return array_values(array_unique(array_merge(
-            $checks, array_diff($missing, ['price', 'founding_year']), array_diff($flags, ['product_without_price']),
+            $checks, array_diff($missing, BrandModeration::OPTIONAL_FIELDS), array_diff($flags, BrandModeration::SALES_FLAGS),
         )));
     }
 

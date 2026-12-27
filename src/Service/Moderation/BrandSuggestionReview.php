@@ -94,7 +94,7 @@ final readonly class BrandSuggestionReview
         if ($value === '' || ($field !== 'logo' && $max && mb_strlen($value) > $max)
             || ($field === 'email' && !filter_var($value, FILTER_VALIDATE_EMAIL))
             || ($field === 'phone' && !preg_match('/^\+?[\d ()-]+$/D', $value))
-            || ($field === 'foundingYear' && (!preg_match('/^[1-9]\d{3}$/D', $value) || $value > date('Y')))) {
+            || ($field === 'foundingYear' && !Brand::isValidFoundingYear($value))) {
             throw new \InvalidArgumentException();
         }
         if ($field === 'link') {
