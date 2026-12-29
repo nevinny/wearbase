@@ -9,6 +9,7 @@ use App\Entity\BrandLink;
 use App\Service\Support\PublicSource;
 use App\Entity\BrandSourceUrl;
 use App\Notification\AdminNotifier;
+use App\Repository\BrandRepository;
 use App\Service\BrandActionSigner;
 use App\Service\BrandSourceFinder;
 use App\Service\BraveSearchClient;
@@ -720,7 +721,7 @@ class ModerateTickCommand extends Command
         }
         $flags = [];
 
-        $rows = $this->em->getConnection()->fetchAllAssociative("SELECT slug, title FROM brand WHERE status != 'deleted'");
+        $rows = $this->em->getConnection()->fetchAllAssociative("SELECT slug, title FROM brand WHERE status != 'deleted' AND merged_into_id IS NULL");
         foreach ($rows as $row) {
             if ($ownSlug !== '' && $row['slug'] === $ownSlug) {
                 continue; // сам бренд — не дубль самому себе (ложный флаг rishi~rishi)
@@ -731,13 +732,18 @@ class ModerateTickCommand extends Command
             }
         }
 
-        if ($ownSite !== null && ($host = $this->hostOf($ownSite->url)) !== null) {
-            $existing = $this->em->getConnection()->fetchAssociative(
-                'SELECT b.slug FROM brand_link bl JOIN brand b ON b.id = bl.brand_id WHERE bl.link_url LIKE :h AND b.slug != :own LIMIT 1',
-                ['h' => '%' . $host . '%', 'own' => $ownSlug],
+        if ($ownSite !== null && ($key = BrandRepository::contactKey($ownSite->url)) !== null) {
+            $links = $this->em->getConnection()->fetchAllAssociative(
+                "SELECT b.slug, bl.link_url FROM brand_link bl JOIN brand b ON b.id = bl.brand_id
+                 WHERE b.status != 'deleted' AND b.merged_into_id IS NULL AND b.slug != :own
+                   AND bl.status = 'active' AND LOWER(bl.link_url) LIKE :host ORDER BY b.id",
+                ['host' => '%'.explode('/', $key)[0].'%', 'own' => $ownSlug],
             );
-            if ($existing !== false) {
-                $flags[] = 'duplicate_candidate:domain~' . $existing['slug'];
+            foreach ($links as $link) {
+                if (BrandRepository::contactKey($link['link_url']) === $key) {
+                    $flags[] = 'duplicate_candidate:domain~'.$link['slug'];
+                    break;
+                }
             }
         }
 
@@ -754,7 +760,9 @@ class ModerateTickCommand extends Command
         $app = $this->getApplication();
         if (!$dryRun && $app !== null) {
             $app->find('app:brand:niche-check')->run(new ArrayInput(['--id' => $brand->getId(), '--force' => true]), new NullOutput());
-            $app->find('app:brand:origin-check')->run(new ArrayInput(['--id' => $brand->getId(), '--force' => true]), new NullOutput());
+            if ($brand->getOriginReason() !== 'manual') {
+                $app->find('app:brand:origin-check')->run(new ArrayInput(['--id' => $brand->getId(), '--force' => true]), new NullOutput());
+            }
             $this->em->refresh($brand);
         }
 

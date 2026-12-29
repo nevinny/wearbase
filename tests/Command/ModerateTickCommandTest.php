@@ -590,6 +590,46 @@ class ModerateTickCommandTest extends TestCase
         $this->assertSame(['duplicate_candidate:title~rishi'], $this->invoke($command, 'duplicateFlags', ['Rishi', null, '']), 'без slug поведение прежнее');
     }
 
+    public function testDomainChecksOnlyLiveMatchesAndIgnoresMergedAliases(): void
+    {
+        $db = \Doctrine\DBAL\DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $db->executeStatement('CREATE TABLE brand (id INTEGER, title TEXT, slug TEXT, status TEXT, merged_into_id INTEGER)');
+        $db->executeStatement('CREATE TABLE brand_link (brand_id INTEGER, link_url TEXT, status TEXT)');
+        $db->executeStatement("INSERT INTO brand VALUES (1,'Shop','shop','new',NULL),
+            (2,'Shop','alias','deleted',1),(3,'Else','else','active',NULL),(4,'Test','gone','deleted',NULL)");
+        $db->executeStatement("INSERT INTO brand_link VALUES (1,'https://shop.test','active'),
+            (2,'https://shop.test/','active'),(3,'https://notshop.test/','active'),
+            (3,'https://shop.test','deleted'),(4,'https://shop.test','active')");
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->method('getConnection')->willReturn($db);
+        $command = $this->makeCommand(em: $em);
+        $site = new \App\Service\Discovery\DiscoveredUrl('https://shop.test', BrandSourceUrl::TYPE_OWN_SITE, 1, 1.0, true);
+        $args = ['Shop', $site, 'shop'];
+        self::assertSame([], $this->invoke($command, 'duplicateFlags', $args));
+        $db->executeStatement("INSERT INTO brand_link VALUES (3,'https://www.SHOP.test/about','active')");
+        self::assertSame(['duplicate_candidate:domain~else'], $this->invoke($command, 'duplicateFlags', $args));
+    }
+
+    public function testRecheckPreservesManualOriginButReclassifiesAutomaticDecisions(): void
+    {
+        foreach (['manual' => 1, 'llm: previous' => 2] as $reason => $calls) {
+            $brand = new \App\Entity\Brand();
+            $brand->markOrigin('ru', $reason, new \DateTime());
+            $app = $this->createMock(\Symfony\Component\Console\Application::class);
+            $commands = [];
+            $app->expects(self::exactly($calls))->method('find')->willReturnCallback(function ($name) use (&$commands) {
+                $commands[] = $name;
+                return $this->createMock(Command::class);
+            });
+            $command = $this->makeCommand();
+            $command->setApplication($app);
+            $result = $this->invoke($command, 'classifyOnMacIfMirrored', [$brand, false]);
+            self::assertSame('ru', $result[1]);
+            self::assertSame('app:brand:niche-check', $commands[0]);
+            self::assertSame($reason !== 'manual', in_array('app:brand:origin-check', $commands, true));
+        }
+    }
+
     private function realScraper(): WebScraperService
     {
         return new WebScraperService($this->createMock(HttpClientInterface::class), new UrlFilter(''));
