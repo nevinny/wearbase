@@ -167,7 +167,7 @@ class BrandRepository extends ServiceEntityRepository
         return array_keys($ids);
     }
 
-    private static function contactKey(string $url): ?string
+    public static function contactKey(string $url): ?string
     {
         $host = preg_replace('/^www\./', '', mb_strtolower(rtrim((string) parse_url($url, PHP_URL_HOST), '.')));
         if (!$host || KnownHosts::matches($host, KnownHosts::MARKETPLACES)) {
