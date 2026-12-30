@@ -130,6 +130,10 @@ final class NewYearTrackingTest extends WebTestCase
             $db->insert('brand_marketing_consent', $consent + ['unsubscribe_token' => bin2hex(random_bytes(32))]);
             $tracking->sent($tracking->reserve($customer, 'customer'), 'ny-client-task');
             $tracking->sent($tracking->reserve($owner, 'brand'), 'ny-owner-task');
+            $before = $tracking->report()['brand']['bounce']['all'];
+            self::assertTrue($tracking->providerEvent('ny-owner-task', 'external_mail.error'));
+            self::assertTrue($tracking->providerEvent('ny-owner-task', 'external_mail.hard_bounced'));
+            self::assertSame($before + 1, $tracking->report()['brand']['bounce']['all']);
             $active = fn () => (int) $db->fetchOne(
                 'SELECT COUNT(*) FROM brand_marketing_consent WHERE email=? AND unsubscribed_at IS NULL', [$owner->getEmail()],
             );

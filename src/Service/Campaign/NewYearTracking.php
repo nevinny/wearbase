@@ -164,7 +164,7 @@ final readonly class NewYearTracking
         }
         $event = match (true) {
             (bool) preg_match('/complain|spam|abuse|unsub|optout|отписка|жалоба/u', $type) => 'unsubscribe',
-            (bool) preg_match('/bounce|fail|undeliver|reject|drop|defer|unknown_user|not_exist|overflow|unavailable/', $type) => 'bounce',
+            (bool) preg_match('/bounce|error|fail|undeliver|reject|drop|defer|unknown_user|not_exist|overflow|unavailable/', $type) => 'bounce',
             str_contains($type, 'deliver'), str_contains($type, 'доставлено') => 'delivered',
             default => null,
         };
