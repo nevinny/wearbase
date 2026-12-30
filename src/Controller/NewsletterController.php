@@ -31,7 +31,7 @@ class NewsletterController extends AbstractController
         }
 
         $email = mb_strtolower(trim((string) $request->request->get('email', '')));
-        $source = trim((string) $request->request->get('source', 'footer-subscribe'));
+        $source = 'footer-subscribe';
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $this->addFlash('error', 'Введите корректный email');
@@ -47,24 +47,24 @@ class NewsletterController extends AbstractController
             return $this->redirect($back);
         }
 
-        if ($subscriber) {
-            // Был отписан или не подтвердил — новый цикл double opt-in
-            $subscriber->restartOptIn();
-        } else {
-            $subscriber = (new NewsletterSubscriber())
-                ->setEmail($email)
-                ->setSource($source);
+        if (!$subscriber) {
+            $subscriber = (new NewsletterSubscriber())->setEmail($email);
             $em->persist($subscriber);
         }
+        $subscriber->restartOptIn($source);
 
-        $em->flush();
-
-        $notifier->send(
+        if (!$notifier->send(
             $email,
             'Подтвердите подписку на новости WEARBASE',
             'newsletter_confirm',
             ['subscriber' => $subscriber],
-        );
+        )) {
+            $this->addFlash('error', 'Не удалось отправить письмо. Попробуйте позже.');
+
+            return $this->redirect($back);
+        }
+        $subscriber->markVerificationSent();
+        $em->flush();
 
         $this->addFlash('success', 'Почти готово! Мы отправили письмо — подтвердите подписку по ссылке в нём.');
 
@@ -79,7 +79,7 @@ class NewsletterController extends AbstractController
     ): Response {
         $subscriber = $subscribers->findOneBy(['confirmToken' => $token]);
 
-        if (!$subscriber) {
+        if (!$subscriber || $subscriber->getConsentText() !== null || $subscriber->getUnsubscribedAt()) {
             $this->addFlash('error', 'Ссылка подтверждения недействительна или устарела');
 
             return $this->redirectToRoute('home_hub', ['_locale' => 'ru']);

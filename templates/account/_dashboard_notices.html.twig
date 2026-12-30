@@ -1,0 +1,48 @@
+{% set invite = newYear and mailing and mailing.state == 'inactive' %}
+{% set controls %}
+    {% if mailing %}
+        <div id="mailing-preferences" class="text-sm">
+            <h2 class="font-semibold">{{ mailing.segment == 'brand' ? 'Письма для брендов' : 'Новости WEARBASE' }}</h2>
+            <p class="mt-1" style="overflow-wrap:anywhere">{{ app.user.email }}</p>
+            {% if mailing.state == 'blocked' %}
+                <p class="mt-2">Рассылка на этот адрес недоступна.</p>
+            {% endif %}
+            {% if mailing.state != 'blocked' or mailing.verified %}
+                <form method="post" action="{{ path('account_mailing_preferences') }}" class="mt-2">
+                    <input type="hidden" name="_token" value="{{ csrf_token('mailing_' ~ app.user.id ~ '_' ~ app.user.email ~ '_' ~ mailing.segment ~ '_' ~ mailing.state ~ '_' ~ mailing.verified) }}">
+                    <input type="hidden" name="dashboard" value="{{ app.request.attributes.get('_route') }}">
+                    {% if mailing.state == 'active' %}
+                        <p>Подписка активна. Отписка не повлияет на служебные письма.</p>
+                    {% elseif mailing.state != 'blocked' %}
+                        {% if mailing.state == 'pending' and not mailing.verified %}
+                            <p>Подтвердите подписку в письме. Если оно не пришло, проверьте папку «Спам» или запросите новое.</p>
+                        {% elseif mailing.state == 'expired' %}
+                            <p>Срок действия ссылки истёк. Подписку можно оформить заново.</p>
+                        {% elseif mailing.state == 'unsubscribed' %}
+                            <p>Вы отписались от рассылки.</p>
+                        {% endif %}
+                        <label class="my-2 flex items-start gap-2">
+                            <input name="consent" type="checkbox" value="1" required class="mt-1 shrink-0">
+                            <span>{{ mailing.consent }}</span>
+                        </label>
+                        {% if not mailing.verified %}
+                            <p>Пришлём одно письмо для подтверждения адреса и подписки.</p>
+                        {% endif %}
+                        <button type="submit" name="action" value="subscribe" class="mt-3 rounded-xl border border-current px-4 py-2 font-semibold">
+                            {{ mailing.verified ? 'Подписаться' : (mailing.state == 'pending' ? 'Отправить ещё раз' : 'Получить письмо для подтверждения') }}
+                        </button>
+                    {% endif %}
+                    {% if mailing.state in ['active', 'blocked', 'pending', 'expired'] %}
+                        <button type="submit" name="action" value="unsubscribe" formnovalidate class="mt-3 py-2 underline">
+                            {{ mailing.state in ['active', 'blocked'] ? 'Отписаться' : 'Отменить заявку' }}
+                        </button>
+                    {% endif %}
+                </form>
+            {% endif %}
+        </div>
+    {% endif %}
+{% endset %}
+{% include 'campaign/_new_year.html.twig' with {newYear: newYear, invitation: invite ? controls : null} only %}
+{% if mailing and not invite %}
+    <div class="mb-5 rounded-2xl bg-white p-5 shadow-sm">{{ controls }}</div>
+{% endif %}

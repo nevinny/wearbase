@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\Account;
 
 use App\Service\Campaign\NewYearGifts;
+use App\Service\MailingPreferences;
 use App\Entity\Address;
 use App\Entity\Order;
 use App\Entity\User;
@@ -24,8 +25,12 @@ use Symfony\Component\Routing\Attribute\Route;
 class AccountController extends AbstractController
 {
     #[Route('', name: 'dashboard')]
-    public function dashboard(OrderRepository $orderRepo, ReferralRewardService $referralRewards, NewYearGifts $gifts): Response
-    {
+    public function dashboard(
+        OrderRepository $orderRepo,
+        ReferralRewardService $referralRewards,
+        NewYearGifts $gifts,
+        MailingPreferences $mailing,
+    ): Response {
         /** @var User $user */
         $user = $this->getUser();
 
@@ -42,6 +47,7 @@ class AccountController extends AbstractController
 
         return $this->render('account/dashboard.html.twig', [
             'newYear' => $gifts->greeting($this->getUser()),
+            'mailing' => $mailing->view($this->getUser()),
             'user'          => $user,
             'recentOrders'  => array_slice($allOrders, 0, 5),
             'referral'      => $referral,

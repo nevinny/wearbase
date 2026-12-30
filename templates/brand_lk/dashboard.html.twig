@@ -8,7 +8,7 @@
     <span class="text-sm text-gray-500">{{ 'now'|date('d.m.Y') }}</span>
 </div>
 
-{% include 'campaign/_new_year.html.twig' with {newYear: newYear} only %}
+{% include 'account/_dashboard_notices.html.twig' with {newYear: newYear, mailing: mailing} only %}
 
 {% if traffic %}
     {% include 'brand_lk/_traffic.html.twig' with {traffic: traffic} only %}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\BrandLk;
 
 use App\Service\Campaign\NewYearGifts;
+use App\Service\MailingPreferences;
 use App\Entity\BrandModeration;
 use App\Entity\Order;
 use App\Repository\BrandModerationRepository;
@@ -43,6 +44,7 @@ class BrandDashboardController extends AbstractController
         ReelsPermissions $permissions,
         BrandTrafficRepository $traffic,
         NewYearGifts $gifts,
+        MailingPreferences $mailing,
         \Symfony\Component\HttpFoundation\Request $request,
     ): Response {
         $brand = $this->getActiveBrand();
@@ -82,6 +84,7 @@ class BrandDashboardController extends AbstractController
 
         return $this->render('brand_lk/dashboard.html.twig', [
             'newYear' => $gifts->greeting($this->getUser()),
+            'mailing' => $mailing->view($this->getUser()),
             'readiness' => $readiness,
             'traffic' => $this->canManageBrand($brand, true) ? $traffic->recent($brand->getId()) : null,
             'brand'              => $brand,

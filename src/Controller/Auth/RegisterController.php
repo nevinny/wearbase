@@ -14,9 +14,8 @@ use App\Entity\User;
 use App\EventListener\SignupAttributionListener;
 use App\Form\Auth\BrandRegistrationFormType;
 use App\Form\Auth\RegistrationFormType;
-use App\Notification\EmailNotifier;
 use App\Repository\BrandRepository;
-use App\Service\BrandMarketing;
+use App\Service\MailingPreferences;
 use App\Service\ClaimFlowDetector;
 use App\Service\Look\LookShareReferralService;
 use App\Service\Referral\ReferralRewardService;
@@ -45,13 +44,12 @@ class RegisterController extends AbstractController
         SluggerInterface $slugger,
         #[Autowire(service: 'security.authenticator.form_login.main')]
         FormLoginAuthenticator $authenticator,
-        EmailNotifier $emailNotifier,
         SubscriptionFactory $subscriptionFactory,
         LookShareReferralService $lookShareReferrals,
         ReferralRewardService $referralRewards,
         BrandRepository $brandRepo,
         ClaimFlowDetector $claimFlow,
-        BrandMarketing $marketing,
+        MailingPreferences $mailing,
     ): Response {
         if ($this->getUser()) {
             return $this->redirectToRoute(
@@ -158,10 +156,6 @@ class RegisterController extends AbstractController
 
             $this->applySignupAttribution($user, $request);
 
-            // Generate email verification token
-            $token = bin2hex(random_bytes(32));
-            $user->setEmailVerificationToken($token);
-
             $em->wrapInTransaction(static function (EntityManagerInterface $em) use ($source) {
                 $em->flush();
                 if ($source) {
@@ -169,21 +163,16 @@ class RegisterController extends AbstractController
                 }
             });
 
-            $sent = $emailNotifier->send(
+            $sent = $mailing->sendVerification(
                 $user,
-                'Подтвердите email — WEARBASE',
-                'verify_email',
-                ['token' => $token],
+                $form->get('marketing')->getData() ? $isBrand : null,
+                'self_register',
             );
-
-            if ($isBrand && $sent) {
+            if (!$sent) {
+                $this->addFlash('error', 'Кабинет создан, но письмо не отправлено. Запросите подтверждение повторно в кабинете.');
+            } elseif ($isBrand) {
                 $moderation->setOwnerReminderHour(0);
                 $em->flush();
-            }
-
-            if ($isBrand && $form->get('marketing')->getData()
-                && !$marketing->request((string) $user->getEmail(), 'self_register', $request->getClientIp())) {
-                $this->addFlash('error', 'Кабинет создан, но письмо для подтверждения подписки не отправлено.');
             }
 
             // Referral-хук «Поделиться луком» (спец §7): одно событие атрибуции после

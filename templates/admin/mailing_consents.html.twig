@@ -1,0 +1,47 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+
+{% block page_title %}Подписки на рассылку{% endblock %}
+{% block main %}
+{% set segments = {brand: 'Владельцы брендов', customer: 'Покупатели'} %}
+<h2>Зарегистрированные пользователи</h2>
+<p>Сейчас для рассылки доступны <strong>{{ accounts.brand.eligible + accounts.customer.eligible }}</strong> из {{ accounts.brand.total + accounts.customer.total }} аккаунтов. Учитываем активный аккаунт, подтверждённую почту, согласие для текущего сегмента и ограничения доставки. Детские и управляемые профили исключены из отправки.</p>
+<div class="table-responsive">
+    <table class="table table-striped">
+        <thead><tr><th>Сегмент</th><th>Аккаунты</th><th>Почта подтверждена</th><th>Доступны для рассылки</th></tr></thead>
+        <tbody>
+        {% for segment, label in segments %}
+            {% set group = accounts[segment] %}
+            <tr><th scope="row">{{ label }}</th><td>{{ group.total }}</td><td>{{ group.verified }}</td><td>{{ group.eligible }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<h2>Как подтверждают подписку</h2>
+<p>Здесь учтены и заявки без аккаунта. Для покупателей хранится последний цикл подписки на адрес, для брендов может быть несколько заявок. В последнем столбце каждый получатель учтён один раз по выбранному согласию, включая тех, кому уже отправляли письма.</p>
+{% for segment, label in segments %}
+    <h3>{{ label }}</h3>
+    <div class="table-responsive">
+        <table class="table table-striped">
+            <thead><tr>
+                <th>Источник</th><th>Заявки</th><th>Писем подтверждения отправлено</th><th>Ожидают</th>
+                <th>Срок истёк</th><th>Закрыты без согласия</th><th>Подтвердили (% заявок)</th><th>Из них отписались</th><th>Доступны для рассылки</th>
+            </tr></thead>
+            <tbody>
+            {% for source, row in sources[segment] %}
+                <tr>
+                    <th scope="row">{{ source }}</th>
+                    <td>{{ row.requests }}</td><td>{{ row.sent ?: '—' }}</td><td>{{ row.pending }}</td>
+                    <td>{{ row.expired }}</td><td>{{ row.closed }}</td><td>{{ row.confirmed }} <small>({{ (100 * row.confirmed / row.requests)|number_format(1, ',') }}%)</small></td>
+                    <td>{{ row.unsubscribed }}</td><td>{{ row.eligible }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="9">Заявок пока нет.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endfor %}
+<p class="text-muted">Отправки считаются только по сохранённой дате отправки. Прочерк означает, что такой даты нет. В старых записях её не сохраняли, а для уже проверенного адреса письмо может не требоваться. Факт доставки здесь не проверяется.</p>
+<p class="text-muted">Закрыты без согласия — отменённые заявки, запросы без ссылки и отчёты, для которых подтвердили только почту. Для подписок через подвал сайта срока подтверждения нет.</p>
+{% endblock %}
