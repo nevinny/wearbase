@@ -87,7 +87,7 @@
                     </label>
                     <button type="submit" class="w-full rounded-xl bg-gray-900 text-white px-4 py-3 font-semibold hover:bg-black">Запросить бесплатный отчёт</button>
                 </form>
-                <p class="mt-5 text-sm text-center text-gray-600">Можно написать на <a href="mailto:hello@mail.wearbase.ru?subject={{ ('Отчёт WEARBASE / ' ~ brand.slug)|url_encode }}&amp;body={{ ('Прошу прислать отчёт по карточке https://wearbase.ru/ru/brands/' ~ brand.slug)|url_encode }}" class="underline">hello@mail.wearbase.ru</a></p>
+                <p class="mt-5 text-sm text-center text-gray-600">Можно написать на <a href="mailto:{{ support_email }}?subject={{ ('Отчёт WEARBASE / ' ~ brand.slug)|url_encode }}&amp;body={{ ('Прошу прислать отчёт по карточке https://wearbase.ru/ru/brands/' ~ brand.slug)|url_encode }}" class="underline">{{ support_email }}</a></p>
             {% endif %}
         </section>
     </div>
