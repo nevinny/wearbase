@@ -1,0 +1,30 @@
+{% extends '@EasyAdmin/page/content.html.twig' %}
+
+{% block page_title %}Новогодняя рассылка WEARBASE · 2027{% endblock %}
+{% block main %}
+<p>Считаем уникальных пользователей отдельно в каждом канале. В кабинете срок и процент считаются от первого показа поздравления, в почте — от отправки принятого сервисом письма. Один человек может войти в оба канала.</p>
+<p>В почтовом отчёте действия на сайте учитываются после перехода за подарком. Почтовые клиенты могут загружать картинки автоматически. Переход в Instagram не подтверждает подписку.</p>
+{% for channel, data in channels %}
+    {% set counts = data[0] %}
+    {% set labels = data[1] %}
+    <h2>{{ channel }}</h2>
+{% for segment, title in {'brand': 'Владельцы брендов', 'customer': 'Покупатели'} %}
+    <h3>{{ title }}</h3>
+    <div class="table-responsive">
+    <table class="table table-striped">
+        <thead><tr><th>Действие</th><th>24 часа</th><th>3 дня</th><th>7 дней</th><th>За всё время</th></tr></thead>
+        <tbody>
+        {% for key, label in labels %}
+            <tr><th scope="row">{{ label }}</th>
+            {% for window, total in counts[segment][key] %}
+                {% set sent = counts[segment][data[2]][window] %}
+                <td>{{ total }}{% if sent and key not in ['reserved','sent','failed','greeting_view'] %} <small>({{ (total * 100 / sent)|number_format(1, ',') }}%)</small>{% endif %}</td>
+            {% endfor %}
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+{% endfor %}
+{% endfor %}
+{% endblock %}

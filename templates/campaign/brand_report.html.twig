@@ -1,0 +1,28 @@
+{% extends 'account/layout.html.twig' %}
+{% block title %}Январский разбор карточки — WEARBASE{% endblock %}
+{% block account_content %}
+    <h1 class="mb-5 text-xl font-bold">Январский разбор · {{ brand.title }}</h1>
+    {% if owners|length > 1 %}
+        <nav aria-label="Ваши бренды" class="mb-5 flex flex-wrap gap-4">
+            {% for id, membership in owners %}
+                <a href="{{ path('ny_brand_report', {brand: id}) }}" class="{{ brand.id == id ? 'font-bold' : 'underline' }}">{{ membership.brand.title }}</a>
+            {% endfor %}
+        </nav>
+    {% endif %}
+    {% if traffic %}
+        {% include 'brand_lk/_traffic.html.twig' with {traffic: traffic} only %}
+    {% else %}
+        <p class="mb-5">Статистика станет доступна после подтверждения прав на бренд.</p>
+    {% endif %}
+    <section class="rounded-2xl bg-white p-5 shadow-sm">
+        <h2 class="font-semibold">В карточке заполнено {{ filled }} из {{ total }} полей</h2>
+        <p class="mt-1 text-sm text-gray-600">Проверили логотип, описание, ссылку, город и год основания. Оценка не влияет на решение о публикации.</p>
+        <h2 class="mt-5 font-semibold">{{ launch ? 'Три шага для запуска' : 'Три совета на январь' }}</h2>
+        <ol class="my-4 list-decimal space-y-3 pl-5">
+            {% for tip in tips %}<li>{{ tip }}</li>{% endfor %}
+        </ol>
+        {% if canEditHere and is_granted('ROLE_BRAND_MANAGER') %}
+            <a href="{{ path('brand_profile') }}" class="inline-block rounded-xl bg-gray-900 px-4 py-2 text-sm font-semibold text-white">Обновить карточку</a>
+        {% endif %}
+    </section>
+{% endblock %}

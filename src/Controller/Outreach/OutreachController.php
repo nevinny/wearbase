@@ -2,7 +2,9 @@
 
 namespace App\Controller\Outreach;
 
+use App\Service\Campaign\NewYearTracking;
 use Doctrine\DBAL\Connection;
+use Psr\Clock\ClockInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -39,6 +41,53 @@ class OutreachController extends AbstractController
             );
         }
 
+        return $this->pixel();
+    }
+
+    #[Route('/e/ny/open/{token}.gif', name: 'ny_open', requirements: ['token' => '[a-f0-9]{32}'], methods: ['GET'])]
+    public function newYearOpen(string $token, Request $request, NewYearTracking $tracking, ClockInterface $clock, RateLimiterFactory $outreachTrackLimiter): Response
+    {
+        if ($tracking->active() && !$request->isMethod('HEAD') && !preg_match(self::BOT_UA, (string) $request->headers->get('User-Agent'))
+            && $outreachTrackLimiter->create($request->getClientIp() ?? 'unknown')->consume()->isAccepted()) {
+            $row = $tracking->recipient($token);
+            if (isset($row['sent_at']) && strtotime($row['sent_at'].' UTC') + self::OPEN_GRACE_SECONDS < $clock->now()->getTimestamp()) {
+                $tracking->record($token, 'open');
+            }
+        }
+
+        return $this->pixel();
+    }
+
+    #[Route('/e/ny/c/{token}/{target}', name: 'ny_click', requirements: ['token' => '[a-f0-9]{32}', 'target' => 'gift|instagram|telegram'], methods: ['GET'])]
+    public function newYearClick(string $token, string $target, Request $request, NewYearTracking $tracking, RateLimiterFactory $outreachTrackLimiter): Response
+    {
+        if (!$outreachTrackLimiter->create($request->getClientIp() ?? 'unknown')->consume()->isAccepted()) {
+            return new Response('Too many requests', 429);
+        }
+        $row = $tracking->recipient($token);
+        if (!isset($row['sent_at'])) {
+            throw $this->createNotFoundException();
+        }
+        $brand = $row['segment'] === 'brand';
+        $utm = [
+            'utm_source' => 'wearbase', 'utm_medium' => 'email', 'utm_campaign' => NewYearTracking::CODE,
+            'utm_term' => $row['segment'], 'utm_content' => $target === 'gift' ? ($brand ? 'brand_report' : 'wardrobe') : $target,
+        ];
+        $active = $tracking->active();
+        if ($active && !$request->isMethod('HEAD') && !preg_match(self::BOT_UA, (string) $request->headers->get('User-Agent'))) {
+            $tracking->record($token, $target);
+        }
+        $url = match ($target) {
+            'telegram' => 'https://t.me/'.$this->getParameter('app.telegram_bot_username').($active ? '?start=ny27_'.$row['bot_token'] : ''),
+            'instagram' => 'https://www.instagram.com/'.$this->getParameter('app.instagram_username').'/?'.http_build_query($utm),
+            'gift' => $this->generateUrl($brand ? ($active ? 'ny_brand_report' : 'brand_dashboard') : 'account_wardrobe_index', $utm),
+        };
+
+        return new RedirectResponse($url, 302, ['Referrer-Policy' => 'no-referrer', 'Cache-Control' => 'private, no-store']);
+    }
+
+    private function pixel(): Response
+    {
         $gif = base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
 
         return new Response($gif, 200, [

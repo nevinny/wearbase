@@ -1,0 +1,26 @@
+{% autoescape false %}
+Здравствуйте!
+
+{% for paragraph in paragraphs %}
+{{ paragraph }}
+
+{% endfor %}
+С Новым 2027 годом!
+Команда WEARBASE
+
+Ваш подарок — {{ gift }}
+{{ description }}
+
+{{ cta }}
+{{ links.gift }}
+
+Давайте оставаться на связи
+{{ social }}
+
+Instagram {{ handles.instagram }} — {{ links.instagram }}
+Telegram {{ handles.telegram }} — {{ links.telegram }}
+Напишите нам — {{ support_email }}
+
+{{ reason }}
+Отписаться — {{ unsubscribe }}
+{% endautoescape %}

@@ -5,6 +5,7 @@ namespace App\Controller\Admin;
 use App\Entity\Brand;
 use App\Repository\BrandOutboundClickRepository;
 use App\Repository\ProductIntentClickRepository;
+use App\Service\Campaign\NewYearTracking;
 use App\Twig\BrandSaleExtension;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -103,6 +104,19 @@ class ClickDashboardController extends AbstractController
             'topBrands' => $this->clicks->topBrands($days, 50),
             'intentTotals'    => $intentTotals,
             'intentTopBrands' => $intentTopBrands,
+        ]);
+    }
+
+    #[Route('/new-year-2027', name: '_new_year', methods: ['GET'])]
+    public function newYear(Request $request, NewYearTracking $tracking): Response
+    {
+        $this->initAdminContext($request);
+
+        return $this->render('admin/new_year_report.html.twig', [
+            'channels' => [
+                'Личный кабинет' => [$tracking->accountReport(), NewYearTracking::ACCOUNT_METRICS, 'greeting_view'],
+                'Электронная почта' => [$tracking->report(), NewYearTracking::METRICS, 'sent'],
+            ],
         ]);
     }
 

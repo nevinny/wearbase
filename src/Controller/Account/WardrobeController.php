@@ -15,6 +15,7 @@ use App\Repository\WardrobeItemRepository;
 use App\Repository\WardrobeTransferRepository;
 use App\Repository\WardrobeItemLifecycleEventRepository;
 use App\Service\AiUsageTracker;
+use App\Service\Campaign\NewYearTracking;
 use App\Service\FamilyService;
 use App\Service\Wardrobe\WardrobeAiService;
 use App\Service\Wardrobe\WardrobeActivationService;
@@ -54,8 +55,13 @@ class WardrobeController extends AbstractController
     ) {}
 
     #[Route('', name: 'index', methods: ['GET'])]
-    public function index(Request $request, WardrobeItemRepository $repo, WardrobeAiService $ai): Response
-    {
+    public function index(
+        Request $request,
+        WardrobeItemRepository $repo,
+        WardrobeAiService $ai,
+        NewYearTracking $tracking,
+        WardrobeAiAllowance $aiAllowance,
+    ): Response {
         /** @var User $user */
         $user = $this->getUser();
 
@@ -80,7 +86,8 @@ class WardrobeController extends AbstractController
         $stats = (!$isArchiveView && !$hasFilters) ? $repo->getStats($currentMember) : [];
         $filteredSum = array_sum(array_map(static fn (WardrobeItem $item): float => (float) ($item->getPrice() ?? 0), $items));
 
-        return $this->render('account/wardrobe/index.html.twig', [
+        $response = $this->render('account/wardrobe/index.html.twig', [
+            'newYearStatus' => $currentMember->getId() === $user->getId() ? $aiAllowance->newYearStatus($user) : null,
             'photoConsentRequired' => $ai->externalPhotoConsentRequired($currentMember),
             'items'         => $items,
             'stats'         => $stats,
@@ -97,6 +104,11 @@ class WardrobeController extends AbstractController
             'hasFilters' => $hasFilters,
             'filterOptions' => $repo->getFilterOptions($currentMember, $isArchiveView),
         ]);
+        if ($currentMember->getId() === $user->getId()) {
+            $tracking->recordForUser($user, 'wardrobe_open');
+        }
+
+        return $response;
     }
 
     #[Route('/statistics', name: 'statistics', methods: ['GET'])]

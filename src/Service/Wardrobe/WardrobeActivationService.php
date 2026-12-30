@@ -7,6 +7,7 @@ namespace App\Service\Wardrobe;
 use App\Entity\User;
 use App\Entity\WardrobeActivationEvent;
 use App\Repository\WardrobeActivationEventRepository;
+use App\Service\Campaign\NewYearTracking;
 use Doctrine\DBAL\Exception;
 use Psr\Log\LoggerInterface;
 
@@ -17,6 +18,7 @@ final class WardrobeActivationService
     public function __construct(
         private readonly WardrobeActivationEventRepository $events,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?NewYearTracking $tracking = null,
     ) {}
 
     public function onboardingStarted(User $actor, User $subject): void
@@ -27,11 +29,13 @@ final class WardrobeActivationService
     public function firstItemAdded(User $actor, User $subject, string $entryPoint): void
     {
         $this->record($actor, $subject, WardrobeActivationEvent::FIRST_ITEM_ADDED, $entryPoint);
+        $this->tracking?->recordForUser($actor, 'item_added');
     }
 
     public function firstOutfitCreated(User $actor, User $subject): void
     {
         $this->record($actor, $subject, WardrobeActivationEvent::FIRST_OUTFIT_CREATED, 'stylist');
+        $this->tracking?->recordForUser($actor, 'outfit_created');
     }
 
     public function repeatWearRecorded(User $actor, User $subject, string $entryPoint): void

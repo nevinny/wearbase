@@ -16,6 +16,7 @@ use App\Service\WardrobeAiAllowance;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Console\Tester\CommandTester;
 
 /**
@@ -27,6 +28,8 @@ use Symfony\Component\Console\Tester\CommandTester;
  */
 final class ReferralRewardServiceTest extends KernelTestCase
 {
+    use ClockSensitiveTrait;
+
     private EntityManagerInterface $em;
     private ReferralRewardService $rewards;
 
@@ -278,6 +281,7 @@ final class ReferralRewardServiceTest extends KernelTestCase
         $this->assertNotNull($grant);
         $this->assertSame(ReferralRewardGrant::STATUS_REVIEW, $grant->getStatus());
         // Review-грант НЕ увеличивает эффективный лимит (считаются только active).
+        self::mockTime('2027-02-02 12:00 Europe/Moscow'); // Базовая квота вне новогодней акции.
         $allowance = self::getContainer()->get(WardrobeAiAllowance::class);
         $this->assertSame(WardrobeAiAllowance::BASE_DAILY_LIMIT, $allowance->effectiveLimit($inviter));
     }
@@ -288,6 +292,7 @@ final class ReferralRewardServiceTest extends KernelTestCase
         $boosted = $this->user('ref-allowance-boosted@test.local');
         $this->em->flush();
 
+        self::mockTime('2027-02-02 12:00 Europe/Moscow'); // Базовая квота вне новогодней акции.
         $allowance = self::getContainer()->get(WardrobeAiAllowance::class);
         $this->assertSame(30, $allowance->effectiveLimit($plain));
 

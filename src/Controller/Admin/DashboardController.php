@@ -90,6 +90,7 @@ class DashboardController extends AbstractDashboardController
          yield MenuItem::linkToCrud('Brands', 'fas fa-list', Brand::class);
 
         yield MenuItem::section('Контент');
+        yield MenuItem::linkToRoute('Новый год 2027', 'fas fa-envelope', 'admin_clicks_new_year');
         yield MenuItem::linkToRoute('Клики по брендам', 'fas fa-arrow-up-right-from-square', 'admin_clicks');
         yield MenuItem::linkToRoute('Динамика Яндекс', 'fas fa-chart-line', 'admin_yandex_dynamics');
         yield MenuItem::linkToCrud('Статьи блога', 'fas fa-newspaper', Article::class);

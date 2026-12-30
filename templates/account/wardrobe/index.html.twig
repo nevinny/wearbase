@@ -24,6 +24,19 @@
     </div>
 </div>
 
+{% if newYearStatus %}
+    <p class="mb-5 rounded-xl p-4 text-sm" style="background:#fff4de;color:#173d35">
+        {% if newYearStatus.bonus %}
+            <strong>Новогодний подарок · +{{ newYearStatus.bonus }} к дневному лимиту ИИ-подсказок до 31 января включительно.</strong>
+        {% elseif newYearStatus.limit == constant('App\\Service\\WardrobeAiAllowance::MAX_DAILY_LIMIT') %}
+            <strong>У вас уже максимальный дневной лимит ИИ-подсказок.</strong>
+        {% else %}
+            <strong>С 1 по 31 января новогодний бонус к лимиту ИИ-подсказок подключится автоматически.</strong>
+        {% endif %}
+        Сегодня осталось {{ newYearStatus.remaining }} из {{ newYearStatus.limit }}.
+    </p>
+{% endif %}
+
 <div class="mb-6 flex gap-2 overflow-x-auto pb-1">
     <a href="{{ path('account_wardrobe_index', memberParam|merge(activeFilters)) }}"
        class="rounded-full px-4 py-2 text-xs font-semibold {{ not isArchiveView ? 'bg-gray-900 text-white' : 'bg-white text-gray-600' }}">Вещи</a>

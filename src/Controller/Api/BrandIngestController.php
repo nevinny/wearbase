@@ -8,6 +8,7 @@ use App\Entity\BrandModeration;
 use App\Entity\BrandUser;
 use App\Repository\ProductRepository;
 use App\Service\Agent\BrandIngestService;
+use App\Service\Campaign\NewYearTracking;
 use App\Service\Moderation\ModerationPolicy;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -382,6 +383,7 @@ class BrandIngestController extends AbstractController
      */
     #[Route('/email/webhook', name: 'api_email_webhook', methods: ['POST'])]
     public function emailWebhook(
+        NewYearTracking $tracking,
         Request $request,
         EntityManagerInterface $em,
         #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(default::OUTREACH_WEBHOOK_TOKEN)%')]
@@ -415,7 +417,8 @@ class BrandIngestController extends AbstractController
             $type   = strtolower((string) ($e['trigger'] ?? $e['type'] ?? $e['event'] ?? $e['eventType'] ?? ''));
             $email  = (string) ($e['payload']['email'] ?? $e['email'] ?? $e['recipient'] ?? $e['to'] ?? ($e['data']['email'] ?? ''));
             $reason = mb_substr((string) ($e['reason'] ?? $e['description'] ?? $e['bounceType'] ?? ''), 0, 500);
-            if ($email === '') {
+            $taskId = (string) ($e['payload']['taskId'] ?? $e['taskId'] ?? '');
+            if ($tracking->providerEvent($taskId, $type, $email) || $email === '') {
                 continue;
             }
 
