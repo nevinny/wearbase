@@ -38,6 +38,15 @@ class NewsletterSubscriber
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTime $createdAt;
 
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $requestedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $verificationSentAt = null;
+
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $consentText = null;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTime $confirmedAt = null;
 
@@ -59,6 +68,15 @@ class NewsletterSubscriber
 
     public function getSource(): ?string { return $this->source; }
     public function setSource(?string $source): static { $this->source = $source; return $this; }
+
+    public function getRequestedAt(): ?\DateTimeImmutable { return $this->requestedAt; }
+
+    public function getConsentText(): ?string { return $this->consentText; }
+
+    public function markVerificationSent(): void
+    {
+        $this->verificationSentAt = new \DateTimeImmutable();
+    }
 
     public function getConfirmToken(): string { return $this->confirmToken; }
 
@@ -86,9 +104,13 @@ class NewsletterSubscriber
     }
 
     /** Возобновление подписки после отписки: новый цикл double opt-in. */
-    public function restartOptIn(): static
+    public function restartOptIn(?string $source = null, ?string $consent = null, ?string $binding = null): static
     {
-        $this->confirmToken = bin2hex(random_bytes(32));
+        $this->requestedAt = new \DateTimeImmutable();
+        $this->verificationSentAt = null;
+        $this->source = $source ?? $this->source;
+        $this->consentText = $consent;
+        $this->confirmToken = $binding ?? bin2hex(random_bytes(32));
         $this->confirmedAt = null;
         $this->unsubscribedAt = null;
 

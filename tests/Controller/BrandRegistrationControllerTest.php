@@ -9,6 +9,7 @@ use App\Entity\BrandUser;
 use App\Entity\Subscription;
 use Nevinny\AdminCoreBundle\Enum\Statuses;
 use App\Entity\User;
+use App\Service\BrandReportInbox;
 
 /**
  * Самостоятельная регистрация бренда `/register?brand=1` — главный путь в ЛК с лендинга
@@ -101,6 +102,10 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
         ]);
 
         $this->assertResponseStatusCodeSame(302, 'После регистрации пользователь логинится и редиректится');
+        self::assertEmailCount(1);
+        $mail = self::getMailerMessage();
+        self::assertEmailHtmlBodyContains($mail, BrandReportInbox::CONSENT);
+        self::assertEmailHtmlBodyContains($mail, 'Перейти к подтверждению');
 
         $em = static::getContainer()->get('doctrine.orm.entity_manager');
 
@@ -112,6 +117,7 @@ class BrandRegistrationControllerTest extends DatabaseDependentWebTestCase
         $user = $em->getRepository(User::class)->findOneBy(['email' => $email]);
         $this->assertNotNull($user, 'Аккаунт бренда должен создаваться');
         $this->assertContains('ROLE_BRAND_MANAGER', $user->getRoles());
+        self::assertEmailHtmlBodyContains($mail, '/verify-email/'.$user->getEmailVerificationToken());
 
         $link = $em->getRepository(BrandUser::class)->findOneBy(['user' => $user]);
         $this->assertNotNull($link, 'Владелец должен быть привязан к бренду');

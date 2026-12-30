@@ -61,6 +61,11 @@ class RegistrationFormType extends AbstractType
                     new IsTrue(['message' => 'Необходимо согласие на обработку персональных данных']),
                 ],
             ])
+            ->add('marketing', CheckboxType::class, [
+                'mapped' => false,
+                'required' => false,
+                'false_values' => [null, '0', 'false', ''],
+            ])
             ->add('turnstile', TurnstileType::class, [
                 'label' => false,
             ]);

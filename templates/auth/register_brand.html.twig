@@ -120,10 +120,10 @@
                 <div class="mt-1 text-sm text-red-600">{{ form_errors(form.agreeTerms) }}</div>
             </div>
 
-            <label class="mb-4 flex items-start gap-2 text-sm text-gray-600">
+            <label class="mb-4 flex items-start gap-2 text-sm text-gray-600" for="{{ form.marketing.vars.id }}">
                 {{ form_widget(form.marketing, {'attr': {'class': 'mt-0.5 h-[18px] w-[18px] shrink-0 rounded border-gray-300'}}) }}
                 <span>{{ constant('App\\Service\\BrandReportInbox::CONSENT') }}
-                    <span class="block mt-1 text-gray-500">Необязательно. Подтверждение придёт отдельным письмом. Отписаться можно в любой момент.</span>
+                    <span class="block mt-1 text-gray-500">Необязательно. Мы пришлём одно письмо. По ссылке в нём вы сможете подтвердить адрес и выбрать, хотите ли подписаться. Отписаться можно в кабинете.</span>
                 </span>
             </label>
 

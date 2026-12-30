@@ -63,22 +63,30 @@ final readonly class BrandMarketing
 
         $token = bin2hex(random_bytes(32));
         $hash = hash('sha256', $token);
-        $this->db->insert('brand_marketing_consent', [
-            'email' => $email,
-            'source' => $source,
-            'requested_at' => $now->format('Y-m-d H:i:s'),
-            'consent_text' => BrandReportInbox::CONSENT,
-            'confirmation_hash' => $hash,
-        ]);
+        $this->recordRequest($email, $source, $hash);
         $path = $this->urls->generate('brand_marketing_confirm', ['token' => $token]);
         $sent = $this->notifier->send($email, 'Подтвердите подписку для брендов WEARBASE', 'brand_marketing_confirm', [
             'confirmUrl' => rtrim($this->baseUrl, '/') . $path,
         ]);
-        if (!$sent) {
+        if ($sent) {
+            $this->db->update('brand_marketing_consent', ['verification_sent_at' => date('Y-m-d H:i:s')], ['confirmation_hash' => $hash]);
+        } else {
             $this->db->delete('brand_marketing_consent', ['confirmation_hash' => $hash]);
         }
 
         return $sent;
+    }
+
+    public function recordRequest(string $email, string $source, string $hash, bool $sent = false): void
+    {
+        $this->db->insert('brand_marketing_consent', [
+            'email' => $email,
+            'source' => $source,
+            'requested_at' => date('Y-m-d H:i:s'),
+            'consent_text' => BrandReportInbox::CONSENT,
+            'confirmation_hash' => $hash,
+            'verification_sent_at' => $sent ? date('Y-m-d H:i:s') : null,
+        ]);
     }
 
     public function pendingConsent(string $token): ?string

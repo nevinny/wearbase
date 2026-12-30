@@ -30,6 +30,9 @@ class BrandMarketingConsent
     #[ORM\Column]
     private \DateTimeImmutable $requestedAt;
 
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $verificationSentAt = null;
+
     #[ORM\Column(length: 64, nullable: true, unique: true)]
     private ?string $confirmationHash = null;
 

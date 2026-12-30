@@ -7,9 +7,15 @@
     Спасибо за регистрацию на WEARBASE. Чтобы начать пользоваться аккаунтом,
     подтвердите ваш email, нажав на кнопку ниже:
 </p>
+{% if marketingConsent|default(null) %}
+    <p style="color:#555;line-height:1.6;">
+        Вы запросили подписку на рассылку. На странице подтверждения можно подключить рассылку или подтвердить только email. Отписаться можно в кабинете.
+    </p>
+    <p style="color:#555;line-height:1.6;">{{ marketingConsent }}</p>
+{% endif %}
 <p style="text-align:center;">
     <a href="{{ url('app_verify_email', {token: token}) }}" class="btn">
-        Подтвердить email
+        {{ marketingConsent|default(null) ? 'Перейти к подтверждению' : 'Подтвердить email' }}
     </a>
 </p>
 <p style="color:#888;font-size:13px;">

@@ -6,7 +6,7 @@ namespace App\Service\Campaign;
 
 use App\Entity\BrandUser;
 use App\Entity\User;
-use Nevinny\AdminCoreBundle\Enum\Statuses;
+use App\Service\MailingAudience;
 use Psr\Clock\ClockInterface;
 
 final readonly class NewYearGifts
@@ -17,15 +17,12 @@ final readonly class NewYearGifts
 
     public static function isOwner(User $user): bool
     {
-        return $user->getBrandUsers()->exists(static fn ($key, BrandUser $member) => self::hasReport($member));
+        return MailingAudience::isOwner($user);
     }
 
     public static function hasReport(BrandUser $member): bool
     {
-        $brand = $member->getBrand();
-
-        return $member->isAcceptedOwner() && !$brand->isMerged() && !$brand->isClosed()
-            && !in_array($brand->getStatus(), [Statuses::Deleted, Statuses::System], true);
+        return MailingAudience::isEligibleOwnership($member);
     }
 
     public function today(): string

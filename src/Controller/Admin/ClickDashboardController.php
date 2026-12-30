@@ -5,6 +5,7 @@ namespace App\Controller\Admin;
 use App\Entity\Brand;
 use App\Repository\BrandOutboundClickRepository;
 use App\Repository\ProductIntentClickRepository;
+use App\Service\Admin\MailingConsentReport;
 use App\Service\Campaign\NewYearTracking;
 use App\Twig\BrandSaleExtension;
 use Doctrine\DBAL\Connection;
@@ -105,6 +106,14 @@ class ClickDashboardController extends AbstractController
             'intentTotals'    => $intentTotals,
             'intentTopBrands' => $intentTopBrands,
         ]);
+    }
+
+    #[Route('/mailing-consents', name: '_mailing_consents', methods: ['GET'])]
+    public function mailingConsents(Request $request, MailingConsentReport $report): Response
+    {
+        $this->initAdminContext($request);
+
+        return $this->render('admin/mailing_consents.html.twig', $report->build());
     }
 
     #[Route('/new-year-2027', name: '_new_year', methods: ['GET'])]
