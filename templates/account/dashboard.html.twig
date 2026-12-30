@@ -4,6 +4,8 @@
 {% block account_content %}
 <h1 class="mb-5 text-lg font-bold">Добро пожаловать, {{ app.user.firstName ?: app.user.email }}!</h1>
 
+{% include 'campaign/_new_year.html.twig' with {newYear: newYear} only %}
+
 {# Точка входа для брендов #}
 {% if is_granted('ROLE_BRAND_MANAGER') %}
 <div class="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-5 shadow-sm">

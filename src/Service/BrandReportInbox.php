@@ -273,6 +273,13 @@ final readonly class BrandReportInbox
             return false;
         }
 
+        $this->unsubscribeEmail($email);
+
+        return true;
+    }
+
+    public function unsubscribeEmail(string $email): void
+    {
         // Отзываем согласие по адресу сразу для всех карточек, включая ещё открытые приглашения.
         $this->db->transactional(function () use ($email): void {
             $now = date('Y-m-d H:i:s');
@@ -288,7 +295,5 @@ final readonly class BrandReportInbox
                 [$now, $email],
             );
         });
-
-        return true;
     }
 }

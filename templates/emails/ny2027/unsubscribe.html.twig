@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Подписка · WEARBASE</title></head>
+<body style="background:#f7f4ed;color:#163f3f;font:18px/1.5 Arial,sans-serif">
+<main style="margin:12vh auto;max-width:32rem;padding:24px">
+    <strong>WEARBASE</strong>
+    {% if done %}
+        <h1>Вы отписались от рассылки</h1>
+    {% else %}
+        <h1>Отписаться от {{ brand ? 'писем для брендов' : 'новостей и скидок' }}?</h1>
+        <p>Уведомления о работе аккаунта продолжат приходить.</p>
+        <form method="post">
+            <input type="hidden" name="_token" value="{{ csrf_token('ny_unsubscribe') }}">
+            <button style="border:none;padding:16px 24px;background:#163f3f;color:#fff;font:inherit;cursor:pointer">Отписаться</button>
+        </form>
+    {% endif %}
+</main></body></html>

@@ -81,6 +81,12 @@ final class RusenderApiTransport extends AbstractApiTransport
             if ($key = $email->getHeaders()->get('X-Wearbase-Forward-Key')) {
                 $payload['idempotencyKey'] = $key->getBodyAsString();
             }
+            if ($campaignKey = $email->getHeaders()->get('X-Wearbase-Campaign-Key')) {
+                $payload['idempotencyKey'] = $campaignKey->getBody();
+                foreach (['List-Unsubscribe', 'List-Unsubscribe-Post'] as $name) {
+                    $payload['mail']['headers'][$name] = $email->getHeaders()->get($name)->getBody();
+                }
+            }
             if ($email->getHtmlBody() !== null) {
                 $payload['mail']['html'] = (string) $email->getHtmlBody();
             }
@@ -104,6 +110,13 @@ final class RusenderApiTransport extends AbstractApiTransport
                     sprintf('Rusender API error %d for "%s": %s', $statusCode, $to->getAddress(), $detail),
                     $response,
                 );
+            }
+            if ($campaignKey) {
+                $uuid = $response->toArray(false)['uuid'] ?? null;
+                if (!is_string($uuid) || trim($uuid) === '') {
+                    throw new HttpTransportException('RuSender did not return a task UUID', $response);
+                }
+                $sentMessage->setMessageId($uuid);
             }
             $lastResponse = $response;
         }

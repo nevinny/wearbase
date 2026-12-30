@@ -1,0 +1,15 @@
+{% if newYear %}
+<section class="mb-6 flex flex-wrap items-center gap-5 overflow-hidden rounded-2xl p-5" style="background:#fff4de;color:#173d35">
+    <img src="/images/campaigns/ny2027/postcard.jpg" alt="" class="rounded-xl" style="width:min(100%,16rem);height:auto">
+    <div style="flex:1 1 15rem">
+        <h2 class="text-xl font-bold">С Новым 2027 годом!</h2>
+        {% if newYear == 'brand' %}
+            <p class="my-3 text-sm">Спасибо, что создаёте российскую моду. Мы подготовили для вас разбор карточки и три совета на январь.</p>
+            <a href="{{ path('ny_brand_report') }}" class="inline-block rounded-xl px-4 py-2 text-sm font-semibold text-white" style="background:#962d24">Получить мой разбор</a>
+        {% else %}
+            <p class="my-3 text-sm">Пусть в новом году всё будет впору! С 1 по 31 января дарим до {{ constant('App\\Service\\Campaign\\NewYearGifts::DAILY_HINTS') }} дополнительных ИИ-подсказок в день. Вместе с бонусами за приглашения доступно до {{ constant('App\\Service\\WardrobeAiAllowance::MAX_DAILY_LIMIT') }} в день. Бонус действует автоматически.</p>
+            <a href="{{ path('account_wardrobe_index') }}" class="inline-block rounded-xl px-4 py-2 text-sm font-semibold text-white" style="background:#962d24">Открыть мой гардероб</a>
+        {% endif %}
+    </div>
+</section>
+{% endif %}

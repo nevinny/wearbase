@@ -8,6 +8,7 @@ use App\Entity\User;
 use App\Notification\AdminNotifier;
 use App\Notification\TelegramNotifier;
 use App\Service\Agent\BrandUnpublisher;
+use App\Service\Campaign\NewYearTracking;
 use App\Service\Telegram\WardrobeDialogService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -22,6 +23,7 @@ class TelegramController extends AbstractController
     #[Route('/webhook', name: 'webhook', methods: ['POST'])]
     public function webhook(
         Request $request,
+        NewYearTracking $tracking,
         EntityManagerInterface $em,
         TelegramNotifier $telegramNotifier,
         AdminNotifier $adminNotifier,
@@ -63,6 +65,14 @@ class TelegramController extends AbstractController
             return new JsonResponse(['ok' => true]);
         }
 
+        // Campaign links never consume an account-link token, even after expiry.
+        if (preg_match('~^/start ny27_([a-f0-9]{32})$~D', $text, $campaign)) {
+            if (!$isAdmin && ($message['chat']['type'] ?? '') === 'private') {
+                $tracking->startBot($campaign[1], $chatId);
+            }
+            $text = '/start';
+        }
+
         if (str_starts_with($text, '/start ')) {
             $token = substr($text, 7);
             $user = $em->getRepository(User::class)->findOneBy(['telegramLinkToken' => $token]);
@@ -83,6 +93,9 @@ class TelegramController extends AbstractController
         } elseif (!$isAdmin && $text !== '' && !str_starts_with($text, '/')) {
             // Контакт-воронка, входящая сторона: любое сообщение от не-админа →
             // пересылаем админу (с меткой для reply-релея) + подтверждаем визитёру.
+            if (($message['chat']['type'] ?? '') === 'private') {
+                $tracking->botMessage($chatId);
+            }
             $from  = $message['from'] ?? [];
             $name  = trim(($from['first_name'] ?? '') . ' ' . ($from['last_name'] ?? ''));
             $uname = $username !== '' ? '@' . $username : 'без username';

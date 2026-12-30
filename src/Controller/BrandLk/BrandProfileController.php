@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\BrandLk;
 
+use App\Service\Campaign\NewYearTracking;
 use App\Entity\BrandDatapoint;
 use App\Service\Moderation\BrandSuggestionReview;
 use App\Form\BrandLk\BrandProfileFormType;
@@ -20,6 +21,7 @@ class BrandProfileController extends BrandDashboardController
         Request $request,
         EntityManagerInterface $em,
         BrandSuggestionReview $draft,
+        NewYearTracking $tracking,
     ): Response {
         $brand = $this->getActiveBrand();
         $form  = $this->createForm(BrandProfileFormType::class, $brand);
@@ -27,19 +29,27 @@ class BrandProfileController extends BrandDashboardController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $em->wrapInTransaction(static function () use ($em, $brand, $before, $form): void {
+            $changed = $em->wrapInTransaction(static function () use ($em, $brand, $before, $form): bool {
+                $changed = false;
                 $em->lock($brand, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
                 $points = $em->getRepository(BrandDatapoint::class);
                 foreach (['title', 'description', 'anons', 'city', 'foundingYear', 'email', 'phone', 'address'] as $key) {
                     if ($form->get($key)->isSubmitted() && ($before[$key] ?? null) !== $brand->{'get'.ucfirst($key)}()) {
                         $points->markOwnerField($brand, $key);
+                        $changed = true;
                     }
                 }
                 $logo = $form->get('logoFile');
                 if ($brand->getLogoFile() || ($logo->has('delete') && $logo->get('delete')->getData())) {
                     $points->markOwnerField($brand, 'logo');
+                    $changed = true;
                 }
+
+                return $changed;
             });
+            if ($changed) {
+                $tracking->recordForUser($this->getUser(), 'brand_edit');
+            }
             $this->addFlash('success', 'Профиль обновлён');
             return $this->redirectToRoute('brand_profile');
         }
