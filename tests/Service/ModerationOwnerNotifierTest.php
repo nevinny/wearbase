@@ -122,5 +122,6 @@ class ModerationOwnerNotifierTest extends TestCase
 
         $this->assertSame([], ModerationLabels::missing(null));
         $this->assertStringContainsString('скриншот', ModerationLabels::flags(['logo_is_screenshot'])[0]);
+        $this->assertStringContainsString('вручную', ModerationLabels::flags(['mirror_slug_conflict'])[0]);
     }
 }

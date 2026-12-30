@@ -11,6 +11,8 @@ use Nevinny\AdminCoreBundle\Enum\Statuses;
 
 final readonly class SelfRegistrationMirror
 {
+    public const SLUG_CONFLICT = 'адрес занят другой карточкой';
+
     public function __construct(private EntityManagerInterface $em) {}
 
     /** Продовый ID стабилен при переименовании. Совпадение slug не доказывает тождество. */
@@ -26,14 +28,14 @@ final readonly class SelfRegistrationMirror
         }
         $repo = $this->em->getRepository(Brand::class);
         $brand = $repo->findOneBy(['mirrorProdId' => $id]);
-        $collision = $repo->findOneBy(['slug' => $slug]);
-        if ($collision && $collision !== $brand) {
-            $conflict = 'адрес занят другой карточкой';
-            return null;
-        }
         if ($brand?->isMerged() || $brand?->isClosed()
             || in_array($brand?->getStatus(), [Statuses::Deleted, Statuses::System], true)) {
             $conflict = 'локальная карточка недоступна';
+            return null;
+        }
+        $collision = $repo->findOneBy(['slug' => $slug]);
+        if ($collision && $collision !== $brand) {
+            $conflict = self::SLUG_CONFLICT;
             return null;
         }
         if ($dryRun) {

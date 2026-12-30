@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Command;
 
 use App\Command\ModerateTickCommand;
+use App\Entity\Brand;
 use App\Entity\BrandSourceUrl;
 use App\Notification\AdminNotifier;
 use App\Service\BrandActionSigner;
@@ -20,6 +21,7 @@ use App\Service\YandexSearchClient;
 use App\Service\YandexSearchMeter;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\EntityRepository;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
@@ -27,6 +29,8 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
@@ -478,6 +482,88 @@ class ModerateTickCommandTest extends TestCase
         self::assertNotContains('links', $payload['missing']);
         self::assertNotContains('no_links', $payload['red_flags']);
         self::assertStringNotContainsString('no_links', $payload['summary']);
+    }
+
+    public function testSlugConflictGoesToManualReviewWithoutChangingTheOtherBrand(): void
+    {
+        $other = (new Brand())->setSlug('atelier')->setTitle('Other')->setPublishPending(true);
+        $repo = $this->createStub(EntityRepository::class);
+        $repo->method('findOneBy')->willReturnCallback(
+            static fn (array $criteria) => $criteria === ['slug' => 'atelier'] ? $other : null,
+        );
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->method('getRepository')->willReturn($repo);
+        $em->expects(self::never())->method('wrapInTransaction');
+
+        $items = [
+            ['slug' => 'atelier', 'title' => 'Atelier', 'status' => 'new', 'self_register' => true,
+                'brand_id' => 42, 'moderation_id' => 7, 'state_hash' => 'current'],
+            ['slug' => 'next', 'title' => 'Next', 'brand_id' => 43],
+        ];
+        $posts = [];
+        $client = new MockHttpClient(static function ($method, $url, $options) use ($items, &$posts) {
+            if ($method === 'GET') {
+                return new MockResponse(json_encode(['items' => $items], JSON_THROW_ON_ERROR));
+            }
+            self::assertSame('https://example.test/api/v1/moderation/verdict', $url);
+            $posts[] = json_decode($options['body'], true, flags: JSON_THROW_ON_ERROR);
+
+            return new MockResponse('{"status":"reviewed","telegram_handled":true}');
+        });
+        $notifier = $this->createMock(AdminNotifier::class);
+        $notifier->method('isEnabled')->willReturn(true);
+        $notifier->expects(self::never())->method('send');
+        $meter = $this->createStub(YandexSearchMeter::class);
+        $meter->method('allowed')->willReturn(true);
+        $tester = new CommandTester($this->makeCommand(em: $em, httpClient: $client, notifier: $notifier, yandexMeter: $meter));
+
+        self::assertSame(Command::SUCCESS, $tester->execute(['--dry-run' => true, '--max' => 1]));
+        self::assertStringContainsString('адрес занят другой карточкой', $tester->getDisplay());
+        self::assertSame([], $posts);
+        self::assertSame(Command::SUCCESS, $tester->execute(['--max' => 1]));
+        self::assertSame(['atelier'], array_column($posts, 'slug'));
+        $posts = [];
+        self::assertSame(Command::SUCCESS, $tester->execute([]));
+        self::assertSame(['atelier', 'next'], array_column($posts, 'slug'));
+        $review = $posts[0];
+        self::assertSame(7, $review['moderation_id']);
+        self::assertSame('current', $review['state_hash']);
+        self::assertSame(['mirror_slug_conflict'], $review['red_flags']);
+        self::assertStringContainsString('ручная сверка', $review['summary']);
+        foreach (['verdict', 'identity_match', 'control_proof', 'niche_status', 'origin_status', 'links', 'suggestions', 'evidence'] as $key) {
+            self::assertEmpty($review[$key] ?? null, $key);
+        }
+        self::assertNull($other->getMirrorProdId());
+        self::assertSame('Other', $other->getTitle());
+        self::assertTrue($other->isPublishPending());
+    }
+
+    public function testSlugConflictDoesNotAcknowledgeAStaleReviewOrBypassAClosedMirror(): void
+    {
+        $item = ['brand_id' => 42, 'title' => 'Atelier', 'slug' => 'atelier', 'self_register' => true,
+            'status' => 'new', 'moderation_id' => 7, 'state_hash' => 'expired'];
+        $local = (new Brand())->setMirrorProdId(42)->setSlug('old');
+        $other = (new Brand())->setSlug('atelier');
+        $repo = $this->createStub(EntityRepository::class);
+        $repo->method('findOneBy')->willReturnCallback(
+            static fn (array $criteria) => isset($criteria['mirrorProdId']) ? $local : $other,
+        );
+        $em = $this->createStub(EntityManagerInterface::class);
+        $em->method('getRepository')->willReturn($repo);
+        $client = new MockHttpClient(new MockResponse('{"status":"stale"}', ['http_code' => 409]));
+        $command = $this->makeCommand(em: $em, httpClient: $client);
+        $io = new SymfonyStyle(new ArrayInput([]), new NullOutput());
+
+        try {
+            $this->invoke($command, 'processItem', [$item, $io, false]);
+            self::fail('Отказ API должен дойти до обработки ошибок очереди');
+        } catch (\Symfony\Contracts\HttpClient\Exception\ClientExceptionInterface $e) {
+            self::assertSame(409, $e->getResponse()->getStatusCode());
+        }
+        $local->close();
+        self::assertFalse($this->invoke($command, 'processItem', [$item, $io, false]));
+        self::assertSame(1, $client->getRequestsCount());
+        self::assertSame('old', $local->getSlug());
     }
 
     // ── Алертинг простоя: очередь непуста, вердиктов 0 → FAILURE + троттлированный TG ──

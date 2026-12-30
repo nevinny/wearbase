@@ -6,6 +6,7 @@ namespace App\Command;
 
 use App\Entity\Brand;
 use App\Entity\BrandLink;
+use App\Entity\BrandModeration;
 use App\Service\Support\PublicSource;
 use App\Entity\BrandSourceUrl;
 use App\Notification\AdminNotifier;
@@ -259,10 +260,22 @@ class ModerateTickCommand extends Command
             return false;
         }
 
-        $mirror = !empty($item['self_register']) ? $this->mirror->sync($item, $dryRun) : null;
-        if (!empty($item['self_register']) && !$mirror && !$dryRun) {
-            $io->warning('Конфликт идентификаторов или закрытая карточка, требуется ручная сверка.');
-            return false;
+        $conflict = null;
+        $mirror = !empty($item['self_register']) ? $this->mirror->sync($item, $dryRun, $conflict) : null;
+        if ($conflict !== null) {
+            $summary = "Локальная копия не синхронизирована — $conflict. Требуется ручная сверка.";
+            $io->warning($summary);
+            if ($dryRun || $conflict !== SelfRegistrationMirror::SLUG_CONFLICT) {
+                return false;
+            }
+
+            // Выводим из автоматической очереди без решения и без данных одноимённой карточки.
+            $reply = $this->sendReview($slug, $item, [
+                'red_flags' => ['mirror_slug_conflict'],
+                'summary' => $summary,
+            ]);
+
+            return ($reply['status'] ?? null) === BrandModeration::STATUS_REVIEWED;
         }
         $brandStub = (new Brand())->setTitle($title)->setSlug($slug !== '' ? $slug : 'stub')->setCity((string) ($item['city'] ?? ''));
 
@@ -867,10 +880,7 @@ class ModerateTickCommand extends Command
         array $links,
         array $item,
     ): bool {
-        $body = json_encode([
-            'state_hash' => $item['state_hash'] ?? null,
-            'moderation_id' => $item['moderation_id'] ?? null,
-            'slug'           => $slug,
+        $reply = $this->sendReview($slug, $item, [
             'identity_match' => $match['identity_match'],
             'control_proof'  => $match['control_proof'],
             'verdict'        => $verdict,
@@ -882,7 +892,18 @@ class ModerateTickCommand extends Command
             'origin_status'  => $originStatus,
             'links'          => $links,
             'suggestions'    => $item['suggestions'] ?? [],
-        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        ]);
+
+        return $reply['telegram_handled'] ?? false;
+    }
+
+    private function sendReview(string $slug, array $item, array $review): array
+    {
+        $body = json_encode([
+            'state_hash' => $item['state_hash'] ?? null,
+            'moderation_id' => $item['moderation_id'] ?? null,
+            'slug' => $slug,
+        ] + $review, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
         $response = $this->httpClient->request('POST', rtrim((string) $this->prodApiUrl, '/') . '/api/v1/moderation/verdict', [
             'headers' => [
@@ -894,6 +915,6 @@ class ModerateTickCommand extends Command
             'timeout' => 20,
         ])->getContent();
 
-        return json_decode($response, true)['telegram_handled'] ?? false;
+        return json_decode($response, true) ?? [];
     }
 }

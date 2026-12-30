@@ -789,11 +789,14 @@ class BrandIngestController extends AbstractController
     private function saveVerdict(EntityManagerInterface $em, Brand $brand, array $payload, BrandIngestService $ingest): JsonResponse
     {
         $moderation = $em->getRepository(BrandModeration::class)->findOneByBrand($brand);
+        // Пока агент проверял заявку, прежний slug мог перейти карточке без модерации.
+        if (isset($payload['moderation_id']) && $payload['moderation_id'] !== $moderation?->getId()) {
+            return $this->json(['status' => 'stale'], Response::HTTP_CONFLICT);
+        }
         if ($moderation?->getSource() === BrandModeration::SOURCE_SELF_REGISTER) {
             $em->refresh($moderation, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
             if ($moderation->getStatus() !== BrandModeration::STATUS_QUEUED
                 || $moderation->getStateHash() !== ($payload['state_hash'] ?? null)
-                || ($payload['moderation_id'] ?? $moderation->getId()) !== $moderation->getId()
                 || $moderation->getSettleAfter() > new \DateTimeImmutable() || $brand->isMerged()) {
                 return $this->json(['status' => 'stale'], Response::HTTP_CONFLICT);
             }

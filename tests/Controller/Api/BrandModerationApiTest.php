@@ -180,6 +180,41 @@ class BrandModerationApiTest extends WebTestCase
         $this->assertSame([], $data['items']);
     }
 
+    public function testSlugConflictRequiresTheOriginalRegistrationAndStopsAutomaticProcessing(): void
+    {
+        $client = static::createClient();
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $brand = (new Brand())->setTitle('Atelier')->setSlug('atelier-current')->setStatus(Statuses::New);
+        $other = (new Brand())->setTitle('Other')->setSlug('atelier-old')->setStatus(Statuses::New);
+        $review = (new BrandModeration())->setBrand($brand)->setSource(BrandModeration::SOURCE_SELF_REGISTER);
+        $em->persist($brand);
+        $em->persist($other);
+        $em->persist($review);
+        $em->flush();
+
+        $payload = static fn (Brand $target) => json_encode([
+            'slug' => $target->getSlug(),
+            'moderation_id' => $review->getId(),
+            'state_hash' => $review->getStateHash(),
+            'red_flags' => ['mirror_slug_conflict'],
+        ], JSON_THROW_ON_ERROR);
+        $this->postVerdict($client, $payload($other));
+        self::assertResponseStatusCodeSame(409);
+        self::assertNull($em->getRepository(BrandModeration::class)->findOneByBrand($other));
+
+        $this->postVerdict($client, $payload($brand));
+        self::assertResponseIsSuccessful();
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $saved = $em->find(BrandModeration::class, $review->getId());
+        self::assertSame(BrandModeration::STATUS_REVIEWED, $saved->getStatus());
+        self::assertNull($saved->getVerdict());
+        self::assertNull($saved->getDecidedAt());
+        self::assertSame(['mirror_slug_conflict'], $saved->getCatalogFlags());
+        self::assertFalse($saved->getBrand()->isPublishPending());
+        $this->postVerdict($client, $payload($brand));
+        self::assertResponseStatusCodeSame(409);
+    }
+
     public function testVerdictMinimalPayloadReturns200AndPersistsModeration(): void
     {
         $client = static::createClient();
