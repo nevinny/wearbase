@@ -22,7 +22,7 @@
         <li>Самозанятый (плательщик налога на профессиональный доход)</li>
         <li>ИНН 771910731248</li>
         <li>Сайт: wearbase.ru</li>
-        <li>Контакт: <a href="mailto:support@wearbase.ru" class="text-blue-600 hover:underline">support@wearbase.ru</a>, Telegram <a href="https://t.me/wearbase_bot" target="_blank" rel="noopener" class="text-blue-600 hover:underline">@wearbase_bot</a></li>
+        <li>Контакт: <a href="mailto:{{ support_email }}" class="text-blue-600 hover:underline">{{ support_email }}</a>, Telegram <a href="https://t.me/wearbase_bot" target="_blank" rel="noopener" class="text-blue-600 hover:underline">@wearbase_bot</a></li>
     </ul>
 
     <h2 class="text-xl font-semibold mt-8 mb-3">2. Предмет договора</h2>
@@ -72,7 +72,7 @@
     <p class="mt-2">6.2. В соответствии с Законом РФ «О защите прав потребителей» Заказчик вправе
     потребовать возврат предоплаты в любой момент до фактического начала оказания услуги.</p>
     <p class="mt-2">6.3. Для возврата необходимо направить требование на
-    <a href="mailto:support@wearbase.ru" class="text-blue-600 hover:underline">support@wearbase.ru</a>. Возврат производится тем же способом, которым была произведена оплата.</p>
+    <a href="mailto:{{ support_email }}" class="text-blue-600 hover:underline">{{ support_email }}</a>. Возврат производится тем же способом, которым была произведена оплата.</p>
 
     <h2 class="text-xl font-semibold mt-8 mb-3">7. Акцепт оферты</h2>
     <p>Оплата услуги любым из способов, указанных в п. 4.2 настоящей оферты, означает, что Заказчик
@@ -80,7 +80,7 @@
 
     <h2 class="text-xl font-semibold mt-8 mb-3">8. Контакты и обратная связь</h2>
     <p>По вопросам оказания услуги, статусу заявки или для отзыва согласия на обработку данных
-    обращайтесь на <a href="mailto:support@wearbase.ru" class="text-blue-600 hover:underline">support@wearbase.ru</a>
+    обращайтесь на <a href="mailto:{{ support_email }}" class="text-blue-600 hover:underline">{{ support_email }}</a>
     или в Telegram <a href="https://t.me/wearbase_bot" target="_blank" rel="noopener" class="text-blue-600 hover:underline">@wearbase_bot</a>.
     Обработка персональных данных осуществляется в соответствии с
     <a href="{{ path('privacy_policy', {_locale: app.request.locale|default('ru')}) }}" class="text-blue-600 hover:underline">Политикой конфиденциальности</a>.</p>
